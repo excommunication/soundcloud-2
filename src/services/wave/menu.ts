@@ -9,7 +9,7 @@ import type { Excluded, MarkKind, MenuTarget, Seed, WaveCandidate, WaveLinkKind,
 import type { SitePlayer } from '../wave';
 import type { DownloadSection } from './download';
 
-const { canonicalUrl, classifyLink, classifyTag } = waveLinks;
+const { canonicalUrl, classifyLink, classifyTag, copyTextFallback } = waveLinks;
 const { shuffleInPlace, trackArtist } = wavePicks;
 /** Что запускает меню: волна от ссылки или все треки артиста */
 type SeedLinkKind = WaveLinkKind | 'artistAll';
@@ -505,9 +505,13 @@ export function installMenu(core: MenuCore): MenuSection {
             case 'download':
                 void trackOf(target).then(async (track) => { if (track && !core.disposed()) await core.download.run(track); }).catch((error: unknown) => { console.warn('Скачивание: трек не найден', error); showToast(T.toastFailed); });
                 return;
-            case 'copy-link':
-                void navigator.clipboard.writeText(target.url).then(() => core.showToast(T.toastLinkCopied), () => core.showToast(target.url));
+            case 'copy-link': {
+                const copied = (): void => core.showToast(T.toastLinkCopied);
+                const fallback = (): void => core.showToast(copyTextFallback(target.url) ? T.toastLinkCopied : target.url);
+                if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(target.url).then(copied, fallback);
+                else fallback();
                 return;
+            }
             case 'hide-family':
             case 'show-family': void setFamily(target, act === 'hide-family'); return;
         }

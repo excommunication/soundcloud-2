@@ -9,7 +9,7 @@ import type { PlaySignal } from '../types';
 import { glowPalette } from './wave/glow';
 
 // Поддельный сайт: плеер, API и модель трека через тот же webpackJsonp, что у SoundCloud
-interface FakeItem { sound: { id: number; currentTime?(): number; getMediaDuration?(): number }; explicit?: boolean; sourceInfo?: { type: string } }
+interface FakeItem { sound: { id: number; attributes?: WaveTrack; currentTime?(): number; getMediaDuration?(): number }; explicit?: boolean; sourceInfo?: { type: string } }
 // Позиция играющего трека, мс: тест двигает её сам
 let position = 0;
 type Extra = (name: string, path: Record<string, unknown>, query: Record<string, unknown>) => unknown;
@@ -452,6 +452,48 @@ it('одно меню трека: «⋯» карточки, __scTrackMenu бар
     rightClick(frame);
     expect(menuActs()).toEqual(playing);
     expect(site.player.getCurrentSound()).not.toBeNull();
+});
+
+it('три точки > скопировать ссылку: пишет в clipboard и падает на execCommand при отказе', async () => {
+    const site = fakeSite(relatedTracks, siteExtra);
+    const outside: WaveTrack = { id: 777, kind: 'track', title: 'Outside', duration: 200000, permalink_url: 'https://soundcloud.com/art/outside', user_id: 900, user: { id: 900, username: 'Art' } };
+    site.setItems([{ sound: { id: outside.id, attributes: outside } }], 0);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    const prevClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const prevExec = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    try {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+        document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!.click();
+        choose('copy-link');
+        await Promise.resolve();
+        expect(writeText).toHaveBeenCalledWith('https://soundcloud.com/art/outside');
+        expect(document.querySelector('.scw-toast.on')?.textContent).toBe('Link copied');
+
+        writeText.mockRejectedValueOnce(new Error('denied'));
+        const execCommand = vi.fn(() => true);
+        Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+        document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!.click();
+        choose('copy-link');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(execCommand).toHaveBeenCalledWith('copy');
+        expect(document.querySelector('.scw-toast.on')?.textContent).toBe('Link copied');
+
+        writeText.mockRejectedValueOnce(new Error('denied'));
+        execCommand.mockReturnValueOnce(false);
+        document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!.click();
+        choose('copy-link');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(document.querySelector('.scw-toast.on')?.textContent).toBe('https://soundcloud.com/art/outside');
+    } finally {
+        if (prevClipboard) Object.defineProperty(navigator, 'clipboard', prevClipboard);
+        else delete (navigator as unknown as Record<string, unknown>).clipboard;
+        if (prevExec) Object.defineProperty(document, 'execCommand', prevExec);
+        else delete (document as unknown as Record<string, unknown>).execCommand;
+    }
 });
 
 it('В7: переключатели листаются стрелками, Home и End, в порядке Tab только выбранный', async () => {
