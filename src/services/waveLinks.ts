@@ -86,3 +86,24 @@ export function playEnd(duration: number, position: number): 'done' | 'skip' {
 export function siteSource(type: unknown): string {
     return 'site' + (typeof type === 'string' && /^[a-z][a-z_-]{0,23}$/i.test(type) ? ':' + type.toLowerCase() : '');
 }
+
+/** Запасной путь записи в буфер через временное поле и execCommand('copy'); true, только если браузер сказал, что скопировал */
+export function copyTextFallback(text: string): boolean {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    const keep = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.body.append(area);
+    let done: boolean;
+    try {
+        area.focus({ preventScroll: true });
+        area.select();
+        done = document.execCommand('copy');
+    } catch {
+        done = false;
+    }
+    area.remove();
+    keep?.focus({ preventScroll: true });
+    return done;
+}

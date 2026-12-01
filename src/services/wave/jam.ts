@@ -7,8 +7,10 @@
 // больше 2,5 с лечится перемоткой. Свои действия тех, у кого есть право управлять (трек, пауза, перемотка), уходят в комнату.
 import type { JamState, JamTrack } from '../jam/protocol';
 import * as syncMath from '../jam/sync';
+import * as waveLinks from '../waveLinks';
 
 const { expectedPosition, planFollow, isSeekJump, shouldAdvance } = syncMath;
+const { copyTextFallback } = waveLinks;
 /** Математика для страницы: объявления уходят рядом с installJam */
 export const jamHelpers = [expectedPosition, planFollow, isSeekJump, shouldAdvance];
 
@@ -171,26 +173,6 @@ export function installJam(core: JamCore): JamSection {
         message = text;
         schedulePaint();
     }
-    /** Запасной путь: временное поле и execCommand('copy'); true, только если браузер сказал, что скопировал */
-    function copyFallback(text: string): boolean {
-        const area = document.createElement('textarea');
-        area.value = text;
-        area.setAttribute('readonly', '');
-        area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-        const keep = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        document.body.append(area);
-        let done: boolean;
-        try {
-            area.focus({ preventScroll: true });
-            area.select();
-            done = document.execCommand('copy');
-        } catch {
-            done = false;
-        }
-        area.remove();
-        keep?.focus({ preventScroll: true });
-        return done;
-    }
     /** Код (или ссылка sc2://jam/КОД) в буфер: сначала через main (Electron clipboard), потом запасной путь. «Скопировано» только по факту */
     async function copyOut(code: string, kind: 'code' | 'link'): Promise<void> {
         let ok: boolean;
@@ -199,7 +181,7 @@ export function installJam(core: JamCore): JamSection {
         } catch {
             ok = false;
         }
-        if (!ok) ok = copyFallback(kind === 'link' ? 'sc2://jam/' + code : code);
+        if (!ok) ok = copyTextFallback(kind === 'link' ? 'sc2://jam/' + code : code);
         if (ok) {
             copiedAt = Date.now();
             copiedKind = kind;

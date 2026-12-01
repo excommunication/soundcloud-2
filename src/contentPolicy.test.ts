@@ -74,9 +74,13 @@ describe('вход через Google: окно входа как Firefox', () =>
 });
 
 describe('разрешения страницы сайта', () => {
-    it('DRM и захват окна только для SoundCloud, остальное отказ', () => {
+    it('DRM, запись в буфер и захват окна только для SoundCloud, остальное отказ', () => {
         expect(isAllowedPermission('mediaKeySystem', 'https://soundcloud.com/')).toBe(true);
         expect(isAllowedPermission('display-capture', 'https://soundcloud.com/discover')).toBe(true);
+        expect(isAllowedPermission('clipboard-sanitized-write', 'https://soundcloud.com/discover')).toBe(true);
+        expect(isAllowedPermission('clipboard-sanitized-write', 'https://soundcloud.com/n/artist/track')).toBe(true);
+        expect(isAllowedPermission('clipboard-sanitized-write', 'https://evil.example/')).toBe(false);
+        expect(isAllowedPermission('clipboard-read', 'https://soundcloud.com/')).toBe(false);
         expect(isAllowedPermission('display-capture', 'https://evil.example/')).toBe(false);
         expect(isAllowedPermission('media', 'https://soundcloud.com/')).toBe(false);
         expect(isAllowedPermission('geolocation', 'https://soundcloud.com/')).toBe(false);
