@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ISLAND_DEFAULTS, ISLAND_WINDOW, dropPlace, isIslandSettings, islandBounds, normalizeIsland, largeArtwork, placedBounds, roundedShape } from './islandSettings';
 import { coversIsland, type ForegroundInfo } from './fullscreenWatch';
@@ -132,5 +134,26 @@ describe('крупная обложка острова', () => {
         expect(largeArtwork('https://i1.sndcdn.com/artworks-abc-t50x50.jpg')).toBe('https://i1.sndcdn.com/artworks-abc-t500x500.jpg');
         expect(largeArtwork('https://i1.sndcdn.com/artworks-abc-large.png?x=1')).toBe('https://i1.sndcdn.com/artworks-abc-t500x500.png?x=1');
         expect(largeArtwork('https://i1.sndcdn.com/artworks-abc-original.jpg')).toBe('https://i1.sndcdn.com/artworks-abc-original.jpg');
+    });
+});
+
+describe('вёрстка острова', () => {
+    const html = readFileSync(join(__dirname, 'island.html'), 'utf8');
+    const css = readFileSync(join(__dirname, 'island.css'), 'utf8');
+    it('раскрытая: пять кнопок — лайк, предыдущий, пуск, следующий, «⋯»', () => {
+        const row = html.slice(html.indexOf('class="controls"'), html.indexOf('</section>', html.indexOf('class="controls"')));
+        expect([...row.matchAll(/data-act="([a-z]+)"/g)].map((match) => match[1])).toEqual(['like', 'previous', 'toggle', 'next', 'menu']);
+    });
+    it('свёрнутая: пуск с кольцом прогресса и следующий, свечение прогресса снизу', () => {
+        const compact = html.slice(html.indexOf('class="compact"'), html.indexOf('class="expanded"'));
+        expect([...compact.matchAll(/data-act="([a-z]+)"/g)].map((match) => match[1])).toEqual(['toggle', 'next']);
+        expect(compact).toContain('id="ring"');
+        expect(html).toContain('id="glow"');
+    });
+    it('раскрытая плашка с тенью помещается в окно', () => {
+        const px = (name: string) => Number(new RegExp(name + ': (\\d+)px').exec(css)?.[1]);
+        // По бокам 20 px поля, под плашкой место под тень (до 28 px)
+        expect(px('--ew') + 40).toBeLessThanOrEqual(ISLAND_WINDOW.width);
+        expect(px('--eh') + 28).toBeLessThanOrEqual(ISLAND_WINDOW.height);
     });
 });

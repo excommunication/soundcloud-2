@@ -7,8 +7,8 @@
     const api = window.islandAPI || demoApi();
 
     const TEXT = {
-        ru: { open: 'Открыть SoundCloud 2', like: 'Лайк', play: 'Играть', pause: 'Пауза', previous: 'Предыдущий', next: 'Следующий', mute: 'Звук вкл/выкл', volume: 'Громкость', more: 'Ещё', hide: 'Скрыть до следующего трека', hideShort: 'Скрыть', seek: 'Перемотка', lyrics: 'Текст песни', cover: 'Большая обложка', repeat: 'Повтор трека' },
-        en: { open: 'Open SoundCloud 2', like: 'Like', play: 'Play', pause: 'Pause', previous: 'Previous', next: 'Next', mute: 'Mute/unmute', volume: 'Volume', more: 'More', hide: 'Hide until next track', hideShort: 'Hide', seek: 'Seek', lyrics: 'Lyrics', cover: 'Big cover', repeat: 'Repeat track' },
+        ru: { open: 'Открыть SoundCloud 2', like: 'Лайк', play: 'Играть', pause: 'Пауза', previous: 'Предыдущий', next: 'Следующий', more: 'Ещё', hide: 'Скрыть до следующего трека', hideShort: 'Скрыть', seek: 'Перемотка' },
+        en: { open: 'Open SoundCloud 2', like: 'Like', play: 'Play', pause: 'Pause', previous: 'Previous', next: 'Next', more: 'More', hide: 'Hide until next track', hideShort: 'Hide', seek: 'Seek' },
     };
     let state = null;
     let text = TEXT.ru;
@@ -95,78 +95,6 @@
         image.onerror = () => root.style.removeProperty('--accent');
         image.src = url;
     }
-
-    // Громкость: читается при раскрытии, ползунок тянется мышью и колесом, значок выключает звук
-    const volumeBox = $('volume');
-    const volumeTrack = $('vol-track');
-    let volume = -1;
-    let volumeDrag = false;
-    let volumeSentAt = 0;
-    let volumeTimer = 0;
-    function renderVolume(level) {
-        if (typeof level !== 'number' || level < 0) {
-            volumeBox.hidden = true;
-            return;
-        }
-        volume = Math.max(0, Math.min(1, level));
-        volumeBox.hidden = false;
-        volumeBox.dataset.level = volume === 0 ? '0' : volume < 0.5 ? '1' : '2';
-        $('vol-fill').style.setProperty('--v', String(volume));
-        volumeTrack.style.setProperty('--p', String(volume));
-        volumeTrack.setAttribute('aria-valuenow', String(Math.round(volume * 100)));
-        $('vol-out').textContent = String(Math.round(volume * 100));
-    }
-    function readVolume() {
-        if (api.volume) void api.volume().then((level) => !volumeDrag && renderVolume(level));
-    }
-    // Пока тянут, громкость уходит не чаще раза в 60 мс; последнее значение отправляется всегда
-    function sendVolume(level) {
-        renderVolume(level);
-        clearTimeout(volumeTimer);
-        const send = () => {
-            volumeSentAt = Date.now();
-            void api.volume(volume);
-        };
-        if (Date.now() - volumeSentAt >= 60) send();
-        else volumeTimer = setTimeout(send, 60);
-    }
-    function volumeAt(event) {
-        const rect = volumeTrack.getBoundingClientRect();
-        return rect.width ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : volume;
-    }
-    volumeTrack.addEventListener('pointerdown', (event) => {
-        if (event.button !== 0) return;
-        volumeDrag = true;
-        volumeTrack.classList.add('dragging');
-        // Захват может не удаться (нажатие уже закончилось): ползунок всё равно должен сработать по клику
-        try {
-            volumeTrack.setPointerCapture(event.pointerId);
-        } catch { /* без захвата тянется, пока мышь над полосой */ }
-        sendVolume(volumeAt(event));
-    });
-    const stopDrag = () => {
-        volumeDrag = false;
-        volumeTrack.classList.remove('dragging');
-    };
-    volumeTrack.addEventListener('pointermove', (event) => {
-        if (!volumeDrag) return;
-        // Кнопку отпустили мимо страницы: тянуть дальше нельзя
-        if (!(event.buttons & 1)) return stopDrag();
-        sendVolume(volumeAt(event));
-    });
-    volumeTrack.addEventListener('pointerup', stopDrag);
-    volumeTrack.addEventListener('pointercancel', stopDrag);
-    volumeTrack.addEventListener('lostpointercapture', stopDrag);
-    volumeBox.addEventListener('wheel', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (volume < 0) return;
-        sendVolume(Math.round((volume + (event.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100);
-    }, { passive: false });
-    $('vol-mute').addEventListener('click', () => {
-        if (api.volume) void api.volume('mute').then(renderVolume);
-    });
-
 
     // Перемотка: зажать полосу и вести мышью, как в нижнем баре. Пока тянут, за мышью идёт только полоса (раз в кадр),
     // а плеер перематывается один раз, когда отпустили: перемотка на каждом шаге заставляла сайт дёргать звук, и всё лагало
@@ -261,7 +189,6 @@
 
     function setExpanded(on) {
         if (on && dragging) return;
-        if (on && !expanded()) readVolume();
         island.dataset.state = on ? 'expanded' : 'compact';
         reportShape();
         renderProgress();
@@ -341,36 +268,26 @@
         showLarge(artUrl(track.artworkLarge) || art, image, css);
         pickAccent(art);
         $('title-sm').textContent = track.title || '';
+        $('author-sm').textContent = track.author || '';
         $('title').textContent = track.title || '';
         $('author').textContent = track.author || '';
         $('like').setAttribute('aria-pressed', String(track.isLiked === true));
         $('like').setAttribute('aria-label', text.like);
-        $('repeat').setAttribute('aria-pressed', String(track.isRepeat === true));
-        $('repeat').setAttribute('aria-label', text.repeat);
-        $('repeat').title = text.repeat;
-        $('lyr').setAttribute('aria-pressed', String(settings.showLyrics !== false));
         root.dataset.lyrics = settings.lyricsStyle === 'line' ? 'line' : 'over';
-        $('lyr').setAttribute('aria-label', text.lyrics);
-        $('lyr').title = text.lyrics;
-        $('play').setAttribute('aria-label', track.isPlaying ? text.pause : text.play);
-        $('vol-mute').setAttribute('aria-label', text.mute);
+        for (const id of ['play', 'play-sm']) $(id).setAttribute('aria-label', track.isPlaying ? text.pause : text.play);
         $('more').setAttribute('aria-label', text.more);
         $('hide').setAttribute('aria-label', text.hide);
         $('hide').title = text.hide;
         $('hide-label').textContent = text.hideShort;
         $('seek').setAttribute('aria-label', text.seek);
-        volumeTrack.setAttribute('aria-label', text.volume);
         for (const button of document.querySelectorAll('[data-act="open"]')) button.setAttribute('aria-label', text.open);
         for (const button of document.querySelectorAll('[data-act="previous"]')) button.setAttribute('aria-label', text.previous);
         for (const button of document.querySelectorAll('[data-act="next"]')) button.setAttribute('aria-label', text.next);
         // Подсказка с полным названием только над названием трека, а не над всей плашкой
         const full = [track.title, track.author].filter(Boolean).join(' — ');
         island.removeAttribute('title');
-        $('title-sm').title = full;
+        island.querySelector('.meta-sm').title = full;
         document.querySelector('.meta').title = full;
-        $('cover').setAttribute('aria-label', text.cover);
-        $('cover').setAttribute('aria-pressed', String(settings.layout === 'cover'));
-        $('cover').title = text.cover;
         const next = { elapsed: seconds(track.elapsed), duration: seconds(track.duration), at: Date.now(), playing: track.isPlaying === true };
         // Трек сменился или перемотали: без плавного хода, чтобы линия не ехала назад
         if (Math.abs(next.elapsed - position.elapsed - (position.playing ? (next.at - position.at) / 1000 : 0)) > 2.5 || next.duration !== position.duration) settleProgress();
@@ -389,13 +306,18 @@
         const ratio = position.duration ? Math.min(1, elapsed / position.duration) : 0;
         const share = 'scaleX(' + ratio + ')';
         $('seek').style.setProperty('--p', String(ratio));
-        // Линия в свёрнутой плашке считается всегда, поэтому при раскрытии полоса уже на месте и не «догоняет»
+        // Линия, кольцо и свечение в свёрнутой плашке считаются всегда, поэтому при раскрытии полоса уже на месте и не «догоняет»
         $('mini-fill').style.transform = share;
         $('fill').style.transform = share;
+        // Кольцо вокруг пуска: длина окружности r = 18.5 — 116.24
+        $('ring').style.strokeDashoffset = String(116.24 * (1 - ratio));
+        // Свечение снизу плашки: одна переменная, сдвиг считает CSS (.glow-fill)
+        $('glow').style.setProperty('--gp', ratio.toFixed(4));
         if (!expanded()) return;
         syncLyric(elapsed);
         $('elapsed').textContent = clock(elapsed);
-        $('duration').textContent = position.duration ? clock(position.duration) : '—';
+        // Справа — сколько осталось, как в iOS: «−0:34»
+        $('duration').textContent = position.duration ? '\u2212' + clock(position.duration - Math.floor(elapsed)) : '—';
     }
     // Текст песни (только «Большая обложка»): main присылает строки один раз на трек, текущую выбирает остров по своим часам.
     // Следующая смена строки ставится таймером на её время, чтобы строка не опаздывала до секунды тиков
@@ -713,7 +635,8 @@
     });
     function activate(eventTarget) {
         const target = eventTarget instanceof window.Element ? eventTarget.closest('[data-act]') : null;
-        if (target && expanded()) {
+        // Пуск и следующий в свёрнутой плашке работают и без раскрытия
+        if (target && (expanded() || target.closest('.compact'))) {
             if (target.dataset.act === 'previous') backAt = Date.now();
             api.act(target.dataset.act);
             return;
@@ -731,7 +654,7 @@
     // Колесо над раскрытой плашкой: вверх предыдущий, вниз следующий трек (с паузой, чтобы не пролистать очередь)
     let wheelAt = 0;
     island.addEventListener('wheel', (event) => {
-        if (!expanded() || volumeBox.contains(event.target) || Math.abs(event.deltaY) < 20 || Date.now() - wheelAt < 600) return;
+        if (!expanded() || Math.abs(event.deltaY) < 20 || Date.now() - wheelAt < 600) return;
         wheelAt = Date.now();
         if (event.deltaY < 0) backAt = Date.now();
         api.act(event.deltaY > 0 ? 'next' : 'previous');
@@ -762,7 +685,6 @@
             winter: true,
             reduceMotion: false,
             language: 'ru',
-            volume: 0.6,
         };
         const listeners = [];
         const wakeListeners = [];
@@ -785,11 +707,6 @@
             drag: () => undefined,
             shape: () => undefined,
             seek: () => undefined,
-            volume: (value) => {
-                if (value === 'mute') demo.volume = demo.volume ? 0 : 0.6;
-                else if (typeof value === 'number') demo.volume = value;
-                return Promise.resolve(demo.volume);
-            },
             onState: (listener) => listeners.push(listener),
             onAnnounce: () => undefined,
             onBeat: () => undefined,
