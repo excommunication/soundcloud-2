@@ -37,8 +37,25 @@ function setGroup(group, open) {
     if (!wrap) return;
     const toggle = $('[data-toggle]', wrap);
     toggle.setAttribute('aria-expanded', String(open));
-    $('.sub', wrap).hidden = !open;
+    const sub = $('.sub', wrap);
+    const was = !sub.hidden;
+    sub.hidden = !open;
+    // Раскрытая группа целиком в поле зрения: у «Настроек» 13 разделов, и низ уходил под край списка
+    if (open && !was) window.requestAnimationFrame(() => ($('.si.on', wrap) || sub).scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
 }
+// Подпункты выезжают лесенкой: номер каждого — в переменную для задержки в CSS (CSSOM, не инлайн-стиль, CSP не мешает)
+for (const sub of $$('.sub')) [...sub.children].forEach((node, index) => node.style.setProperty('--i', String(index)));
+// Тени у краёв списка, только когда за краем есть пункты
+const navList = $('#nav');
+function navEdges() {
+    if (!navList) return;
+    navList.classList.toggle('more-up', navList.scrollTop > 2);
+    navList.classList.toggle('more-down', navList.scrollTop + navList.clientHeight < navList.scrollHeight - 2);
+}
+navList?.addEventListener('scroll', navEdges, { passive: true });
+window.addEventListener('resize', navEdges);
+if (navList && window.ResizeObserver) new window.ResizeObserver(navEdges).observe(navList);
+if (navList && window.MutationObserver) new window.MutationObserver(() => window.requestAnimationFrame(navEdges)).observe(navList, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
 
 // Подсветка сменилась (человек перешёл на другую страницу): группа с подсвеченным подпунктом раскрывается
 let openActive = false;
