@@ -91,7 +91,8 @@ app.whenReady().then(async () => {
         manager.toggle();
         await ready;
         const view = manager.getView();
-        assert.equal(await view.webContents.executeJavaScript('!!document.getElementById("close-settings")'), true);
+        // Настройки — страница справа без модального окна: на месте раздел «Основные», кнопки закрытия больше нет
+        assert.equal(await view.webContents.executeJavaScript('!!document.getElementById("general") && !document.getElementById("close-settings")'), true);
         const closed = new Promise((resolve) => view.webContents.once('destroyed', resolve));
         manager.toggle();
         await closed;
