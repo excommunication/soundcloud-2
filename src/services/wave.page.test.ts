@@ -1546,6 +1546,33 @@ it('исчерпанная подборка перед последним тре
     expect(site.states.fallbackEnabled).toBe(true);
 });
 
+it('станция автоплея сайта после подборки: треки под «Не нравится» (Roddy, затем Footsies) пропускаются, а не возвращаются в том же порядке', async () => {
+    const few = (seed: number): WaveTrack[] => [0, 1].map((i) => ({ id: seed * 1000 + i, kind: 'track', user_id: seed * 10 + i, duration: 200000, title: 'Few ' + seed + '-' + i }));
+    const site = fakeSite(few);
+    fakeExclusions([
+        { id: 9101, title: 'RODDY RICCH - THE BOX', artist: 'LittleVictah', artistId: 7000 },
+        { id: 9102, title: 'FOOTSIES', artist: 'Tinman', artistId: 7001 },
+    ]);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queued = site.player.replaceQueue.mock.calls[0][0] as FakeItem[];
+    const station = (id: number, title: string, artist: string, artistId: number): FakeItem =>
+        ({ sound: { id, attributes: { id, kind: 'track', title, duration: 200000, user_id: artistId, user: { id: artistId, username: artist } } }, sourceInfo: { type: 'station' } });
+    const roddy = station(9101, 'RODDY RICCH - THE BOX', 'LittleVictah', 7000);
+    const footsies = station(9102, 'FOOTSIES', 'Tinman', 7001);
+    // Другая загрузка той же песни Roddy: id не совпадает с отметкой, совпадает песня
+    const roddyCopy = station(9103, 'RODDY RICCH - THE BOX', 'LittleVictah', 7000);
+    const fine = station(9104, 'Fine Song', 'Somebody', 7002);
+    // Подборка кончилась, автоплей вернулся, станция сайта добавила свои треки в одном и том же порядке
+    site.setItems(queued.concat([roddy, footsies, roddyCopy, fine]), queued.length - 1);
+    await vi.advanceTimersByTimeAsync(1100);
+    site.setItems(site.player.getQueue().slice(), queued.length);
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(site.player.getCurrentSound()!.id).toBe(9104);
+});
+
 it('«Не нравится» уводит трек из очереди, играющий сменяется следующим, отметка уходит в main', async () => {
     const site = fakeSite(relatedTracks);
     const bridge = fakeExclusions();

@@ -7,8 +7,8 @@
     const api = window.islandAPI || demoApi();
 
     const TEXT = {
-        ru: { open: 'Открыть SoundCloud 2', like: 'Лайк', play: 'Играть', pause: 'Пауза', previous: 'Предыдущий', next: 'Следующий', more: 'Ещё', hide: 'Скрыть до следующего трека', hideShort: 'Скрыть', seek: 'Перемотка' },
-        en: { open: 'Open SoundCloud 2', like: 'Like', play: 'Play', pause: 'Pause', previous: 'Previous', next: 'Next', more: 'More', hide: 'Hide until next track', hideShort: 'Hide', seek: 'Seek' },
+        ru: { open: 'Открыть SoundCloud 2', like: 'Лайк', play: 'Играть', pause: 'Пауза', previous: 'Предыдущий', next: 'Следующий', more: 'Ещё', hide: 'Скрыть до следующего трека', hideShort: 'Скрыть', seek: 'Перемотка', volume: 'Громкость' },
+        en: { open: 'Open SoundCloud 2', like: 'Like', play: 'Play', pause: 'Pause', previous: 'Previous', next: 'Next', more: 'More', hide: 'Hide until next track', hideShort: 'Hide', seek: 'Seek', volume: 'Volume' },
     };
     let state = null;
     let text = TEXT.ru;
@@ -280,6 +280,7 @@
         $('hide').title = text.hide;
         $('hide-label').textContent = text.hideShort;
         $('seek').setAttribute('aria-label', text.seek);
+        for (const id of ['vol', 'vol-track']) $(id).setAttribute('aria-label', text.volume);
         for (const button of document.querySelectorAll('[data-act="open"]')) button.setAttribute('aria-label', text.open);
         for (const button of document.querySelectorAll('[data-act="previous"]')) button.setAttribute('aria-label', text.previous);
         for (const button of document.querySelectorAll('[data-act="next"]')) button.setAttribute('aria-label', text.next);
@@ -449,9 +450,18 @@
     // main мог не начать «призрак» (идёт перетаскивание) и тогда не пришлёт ни wake, ни sleep: без сторожа ghosting
     // остался бы true навсегда, и страница перестала бы сообщать main, что курсор над плашкой
     let ghostGuard = 0;
+    // Курсор над кнопками свёрнутой плашки (пуск, следующий): по ним жмут, поэтому плашка тут не «призрак» и не раскрывается
+    // под курсором, иначе кнопка уезжала бы из-под него и клик уходил мимо. Раскрытие — когда курсор ушёл на обложку или название
+    let overMini = false;
     function setHovered(on) {
         if (ghosting) return;
         if (on === hovered) return;
+        if (on && !expanded() && !pinned && overMini) {
+            hovered = true;
+            clearTimeout(collapseTimer);
+            api.hover(true);
+            return;
+        }
         if (on && !expanded() && !pinned) {
             ghosting = true;
             clearTimeout(ghostGuard);
@@ -465,7 +475,7 @@
         api.hover(on);
         clearTimeout(expandTimer);
         if (on) {
-            if (state?.settings?.expandOnHover !== false) expandTimer = setTimeout(() => hovered && setExpanded(true), 160);
+            if (state?.settings?.expandOnHover !== false) expandTimer = setTimeout(() => hovered && !overMini && setExpanded(true), 160);
         } else {
             pinned = false;
             scheduleCollapse(380);
@@ -479,7 +489,10 @@
     // нажатие всегда раньше клика, поэтому устаревшим флаг остаться не может
     let swallowClick = false;
     let hoverSyncAt = 0;
+    // Сразу после перетаскивания (и «Переместить» из меню, где плашку ставят кликом) клик не жмёт кнопку под курсором
+    let dragEndedAt = 0;
     function endDragState() {
+        if (dragging) dragEndedAt = Date.now();
         dragging = false;
         press = null;
         island.classList.remove('dragging');
@@ -503,9 +516,23 @@
         upAt = Date.now();
         pressSeen = false;
     }, true);
+    // Последнее движение без кнопки: если следом курсор уже с зажатой кнопкой почти на том же месте над плашкой,
+    // нажали именно на неё (Windows нажатие съел) — и это может быть начало перетаскивания
+    let freeMove = null;
     document.addEventListener('mousemove', (event) => {
-        if (!(event.buttons & 1)) heldFrom = null;
-        else if (!pressSeen && !heldFrom) heldFrom = { x: event.screenX, y: event.screenY };
+        if (!(event.buttons & 1)) {
+            heldFrom = null;
+            freeMove = { x: event.screenX, y: event.screenY, at: Date.now() };
+        } else if (!pressSeen && !heldFrom) {
+            heldFrom = { x: event.screenX, y: event.screenY };
+            const onPlate = freeMove && Date.now() - freeMove.at < 1500 && Math.hypot(event.screenX - freeMove.x, event.screenY - freeMove.y) < 8 && inside(event);
+            const onSlider = event.target instanceof window.Element && event.target.closest('.vol-track, .track');
+            if (onPlate && !onSlider && !dragging && !press) {
+                // main сам следит за кнопкой: сдвиг на 5 px начнёт перетаскивание, отпускание его закончит
+                press = { x: freeMove.x, y: freeMove.y, id: -1 };
+                api.drag('press');
+            }
+        }
     }, true);
     // Любое новое нажатие левой кнопкой начинается с чистого листа, в том числе на ползунках (они гасят всплытие)
     document.addEventListener('pointerdown', (event) => {
@@ -552,7 +579,7 @@
         if (wake) {
             hovered = true;
             clearTimeout(collapseTimer);
-            if (state?.settings?.expandOnHover !== false) setExpanded(true);
+            if (state?.settings?.expandOnHover !== false && !overMini) setExpanded(true);
         } else {
             hovered = false;
             pinned = false;
@@ -589,7 +616,14 @@
     document.addEventListener('mousemove', (event) => {
         if (dragging) return;
         const on = inside(event);
+        const wasOverMini = overMini;
+        overMini = on && !expanded() && event.target instanceof window.Element && !!event.target.closest('.compact .mini-btn');
         setHovered(on);
+        // Ушёл с кнопок на обложку или название: теперь можно раскрыться
+        if (wasOverMini && !overMini && on && hovered && !ghosting && !expanded() && !pinned && state?.settings?.expandOnHover !== false) {
+            clearTimeout(expandTimer);
+            expandTimer = setTimeout(() => hovered && !overMini && setExpanded(true), 160);
+        }
         // Окно могло остаться сквозным, пока страница считает курсор над плашкой (main потерял сигнал): напомнить, не чаще раза в 300 мс
         if (on && hovered && !ghosting && Date.now() - hoverSyncAt > 300) {
             hoverSyncAt = Date.now();
@@ -601,13 +635,15 @@
     // Отпускание без нажатия: нажатие съела система (см. pressSeen). Считаем это кликом по тому, что под курсором
     document.addEventListener('mouseup', (event) => {
         if (event.button !== 0) return;
+        // Нажатие, восстановленное по движению (id -1): кнопку отпустили, не утащив плашку — дальше обычный клик
+        if (press && press.id === -1 && !dragging) press = null;
         const hadPress = Date.now() - upAt < 100 ? upHadPress : pressSeen;
         const held = heldFrom;
         pressSeen = false;
         upAt = 0;
         heldFrom = null;
         const carried = held && Math.hypot(event.screenX - held.x, event.screenY - held.y) > 5;
-        const lonely = !hadPress && !carried && !dragging && island.contains(event.target);
+        const lonely = !hadPress && !carried && !dragging && Date.now() - dragEndedAt > 300 && island.contains(event.target);
         if (!lonely) return;
         // Окно точно ловит мышь, раз отпускание дошло: напомнить main, как и при обычном нажатии
         if (ghosting || !hovered) {
@@ -631,6 +667,7 @@
             swallowClick = false;
             return;
         }
+        if (dragging || Date.now() - dragEndedAt < 300) return;
         activate(event.target);
     });
     function activate(eventTarget) {
@@ -654,11 +691,115 @@
     // Колесо над раскрытой плашкой: вверх предыдущий, вниз следующий трек (с паузой, чтобы не пролистать очередь)
     let wheelAt = 0;
     island.addEventListener('wheel', (event) => {
-        if (!expanded() || Math.abs(event.deltaY) < 20 || Date.now() - wheelAt < 600) return;
+        if (!expanded() || controls.classList.contains('vol-on') || Math.abs(event.deltaY) < 20 || Date.now() - wheelAt < 600) return;
         wheelAt = Date.now();
         if (event.deltaY < 0) backAt = Date.now();
         api.act(event.deltaY > 0 ? 'next' : 'previous');
     }, { passive: true });
+
+    // Громкость в раскрытой плашке. Наведение на значок выдвигает ползунок на место транспорта и читает уровень со страницы;
+    // ползунок остаётся, пока курсор на ряду кнопок, и прячется через 450 мс после ухода. Тянется мышью и колесом,
+    // клик по значку выключает звук. Пока тянут, значение уходит не чаще раза в 60 мс, последнее — всегда
+    const controls = $('controls');
+    const volButton = $('vol');
+    const volPanel = $('vol-panel');
+    const volTrack = $('vol-track');
+    let volLevel = -1;
+    let volSentAt = 0;
+    let volTimer = 0;
+    let volHide = 0;
+    let volDrag = false;
+    function showVolume(value) {
+        const known = typeof value === 'number' && value >= 0;
+        volPanel.classList.toggle('off', !known);
+        if (!known) {
+            $('vol-out').textContent = '';
+            return;
+        }
+        volLevel = Math.max(0, Math.min(1, value));
+        const level = volLevel === 0 ? '0' : volLevel < 0.5 ? '1' : '2';
+        volButton.dataset.level = level;
+        volPanel.style.setProperty('--v', String(volLevel));
+        volTrack.setAttribute('aria-valuenow', String(Math.round(volLevel * 100)));
+        $('vol-out').textContent = String(Math.round(volLevel * 100));
+    }
+    function sendVolume(value) {
+        if (volLevel < 0) return;
+        showVolume(Math.round(Math.max(0, Math.min(1, value)) * 100) / 100);
+        clearTimeout(volTimer);
+        const go = () => {
+            volSentAt = Date.now();
+            void api.volume?.(volLevel);
+        };
+        if (Date.now() - volSentAt >= 60) go();
+        else volTimer = setTimeout(go, 60 - (Date.now() - volSentAt));
+    }
+    function openVolume() {
+        clearTimeout(volHide);
+        if (!expanded() || controls.classList.contains('vol-on')) return;
+        controls.classList.add('vol-on');
+        volPanel.setAttribute('aria-hidden', 'false');
+        void api.volume?.().then(showVolume, () => showVolume(-1));
+    }
+    function closeVolume(delay) {
+        clearTimeout(volHide);
+        volHide = setTimeout(() => {
+            if (volDrag) return;
+            controls.classList.remove('vol-on');
+            volPanel.setAttribute('aria-hidden', 'true');
+        }, delay);
+    }
+    volButton.addEventListener('mouseenter', openVolume);
+    volButton.addEventListener('focus', openVolume);
+    controls.addEventListener('mouseenter', () => controls.classList.contains('vol-on') && clearTimeout(volHide));
+    controls.addEventListener('mouseleave', () => closeVolume(450));
+    volButton.addEventListener('click', () => {
+        openVolume();
+        if (volLevel >= 0) void api.volume?.('mute').then(showVolume);
+    });
+    const volAt = (event) => {
+        const rect = volTrack.getBoundingClientRect();
+        return rect.width ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : volLevel;
+    };
+    volTrack.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || volLevel < 0) return;
+        event.stopPropagation();
+        volDrag = true;
+        volPanel.classList.add('dragging');
+        try {
+            volTrack.setPointerCapture(event.pointerId);
+        } catch { /* без захвата тянется, пока мышь над полосой */ }
+        sendVolume(volAt(event));
+    });
+    volTrack.addEventListener('pointermove', (event) => {
+        if (volDrag && event.buttons & 1) sendVolume(volAt(event));
+    });
+    const stopVolume = () => {
+        if (!volDrag) return;
+        volDrag = false;
+        volPanel.classList.remove('dragging');
+        if (!controls.matches(':hover')) closeVolume(450);
+    };
+    volTrack.addEventListener('pointerup', stopVolume);
+    volTrack.addEventListener('pointercancel', stopVolume);
+    volTrack.addEventListener('lostpointercapture', stopVolume);
+    // Колесо над значком или ползунком: шаг 5%, без перелистывания трека
+    for (const node of [volButton, volPanel]) {
+        node.addEventListener('wheel', (event) => {
+            if (!controls.classList.contains('vol-on')) return;
+            event.preventDefault();
+            sendVolume(volLevel + (event.deltaY < 0 ? 0.05 : -0.05));
+        }, { passive: false });
+    }
+    // Плашка свернулась: ползунок тоже, чтобы при следующем раскрытии был обычный ряд кнопок
+    new window.MutationObserver(() => {
+        if (!expanded()) {
+            clearTimeout(volHide);
+            volDrag = false;
+            controls.classList.remove('vol-on');
+            volPanel.classList.remove('dragging');
+        }
+    }).observe(island, { attributes: true, attributeFilter: ['data-state'] });
 
     api.onState((next) => {
         state = next;
@@ -707,6 +848,11 @@
             drag: () => undefined,
             shape: () => undefined,
             seek: () => undefined,
+            volume: (value) => {
+                if (value === 'mute') demo.volume = demo.volume ? 0 : 0.6;
+                else if (typeof value === 'number') demo.volume = value;
+                return Promise.resolve(demo.volume ?? 0.6);
+            },
             onState: (listener) => listeners.push(listener),
             onAnnounce: () => undefined,
             onBeat: () => undefined,

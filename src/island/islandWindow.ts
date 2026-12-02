@@ -95,6 +95,7 @@ export class DynamicIsland {
     };
     private menuWindow: BrowserWindow | null = null;
     private menuOpenedAt = 0;
+    private menuClosedAt = 0;
     /** Плашка внутри окна (DIP): для «сквозного» режима и проверки курсора */
     private shapeRect: { x: number; y: number; width: number; height: number } | null = null;
     /** Нажатие на плашке: main сам следит за кнопкой мыши и начинает или кончает перетаскивание */
@@ -137,6 +138,13 @@ export class DynamicIsland {
             else this.catchResting();
         });
         ipcMain.handle('island:state', (event) => (this.owns(event.sender) ? this.state() : null));
+        // Громкость прямо в раскрытой плашке: без аргумента читает, число 0..1 ставит, 'mute' переключает звук
+        ipcMain.removeHandler('island:volume');
+        ipcMain.handle('island:volume', (event, value: unknown) => {
+            if (!this.owns(event.sender)) return -1;
+            const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+            return this.deps.volume(next).catch(() => -1);
+        });
         ipcMain.on('island:hover', (event, inside: unknown) => {
             if (!this.owns(event.sender)) return;
             const was = this.pageHovered;
@@ -587,6 +595,49 @@ export class DynamicIsland {
         this.place();
     }
 
+    /** «Переместить остров» из меню: плашка серединой встаёт под курсор и едет за ним без зажатой кнопки,
+     *  следующее нажатие ставит её (место запоминается так же, как после перетаскивания). Клик ловит сама плашка:
+     *  она под курсором, поэтому он не уходит в окно под ней. Кнопку мыши main читает сам, как и при перетаскивании */
+    private moveByCursor(): void {
+        if (!this.window || this.window.isDestroyed() || this.drag) return;
+        this.stopPress();
+        const token = ++this.pressToken;
+        void this.loadBridge().then((bridge) => {
+            const window = this.window;
+            if (!bridge || !window || window.isDestroyed() || token !== this.pressToken || this.drag || this.disposed) return;
+            const down = (): boolean => {
+                try {
+                    return bridge.primaryButtonDown();
+                } catch {
+                    return false;
+                }
+            };
+            this.stopGhost(false);
+            window.setIgnoreMouseEvents(false);
+            this.pageHovered = true;
+            this.send('island:drag-state', true);
+            // Кнопка ещё зажата после клика по пункту меню: ставить плашку можно только новым нажатием
+            let released = !down();
+            const from = window.getBounds();
+            const drag = { until: Date.now() + DRAG_LIMIT_MS, cursor: screen.getCursorScreenPoint(), from, timer: setInterval(() => {
+                if (window.isDestroyed() || Date.now() > drag.until) return finish();
+                const pressed = down();
+                if (!pressed) released = true;
+                else if (released) return finish();
+                const cursor = screen.getCursorScreenPoint();
+                // Плашка свёрнута, пока едет; до её первого замера — середина свёрнутой у верха окна
+                const plate = this.shapeRect ?? { x: from.width / 2 - 150, y: 0, width: 300, height: 48 };
+                window.setBounds({ x: Math.round(cursor.x - plate.x - plate.width / 2), y: Math.round(cursor.y - plate.y - plate.height / 2), width: from.width, height: from.height });
+            }, DRAG_STEP_MS) };
+            const finish = (): void => {
+                if (this.drag !== drag) return;
+                this.endDrag();
+                this.send('island:drag-state', false);
+            };
+            this.drag = drag;
+        });
+    }
+
     /** «Вернуть на место»: из меню плашки и из F1 */
     public resetPlace(): void {
         if (!this.settings.place) return;
@@ -662,6 +713,8 @@ export class DynamicIsland {
             { id: 'open', label: en ? 'Open SoundCloud 2' : 'Открыть SoundCloud 2' },
             { id: 'copy', label: en ? 'Copy track link' : 'Копировать ссылку', disabled: !track.url },
             { id: 'hide', label: en ? 'Hide until next track' : 'Скрыть до следующего трека' },
+            // Перетаскивание мышью Windows иногда не начинает (нажатие на окно без фокуса съедается): тут оно работает всегда
+            { id: 'move', label: en ? 'Move island' : 'Переместить остров' },
             ...(this.settings.place ? [{ id: 'reset', label: en ? 'Move back to default spot' : 'Вернуть на место' }] : []),
             { separator: true },
             { id: 'cover', label: en ? 'Big cover' : 'Большая обложка', checked: this.settings.layout === 'cover' },
@@ -685,6 +738,7 @@ export class DynamicIsland {
             case 'lyrics': this.toggleLyrics(); return;
             case 'lyrics-over': this.setLyrics({ lyricsStyle: this.settings.lyricsStyle === 'over' ? 'line' : 'over' }); return;
             case 'reset': this.resetPlace(); return;
+            case 'move': this.moveByCursor(); return;
             case 'copy': {
                 const url = this.deps.track().url;
                 if (url) clipboard.writeText(url);
@@ -710,6 +764,7 @@ export class DynamicIsland {
     private closeMenu(): void {
         const menu = this.menuWindow;
         this.menuWindow = null;
+        if (menu && !menu.isDestroyed()) this.menuClosedAt = Date.now();
         // Уничтожать окно прямо в его же событии (blur) или в ответе на его IPC нельзя: Electron от этого падал вместе
         // с клиентом (правый клик по «⋯» открывал второе меню, пока первое закрывалось). Сначала спрятать, закрыть следующим тиком
         if (menu && !menu.isDestroyed()) {
@@ -727,8 +782,11 @@ export class DynamicIsland {
         if (!this.window || this.window.isDestroyed()) return;
         // Правый клик и клик по «⋯» почти одновременно: второе меню поверх первого не открываем
         if (Date.now() - this.menuOpenedAt < 350) return;
+        // Второй клик по «⋯» закрывает меню. Плашка не берёт фокус, поэтому меню само не закрывается, пока жмут по ней.
+        // Если же оно только что закрылось по потере фокуса (тем же кликом), второй раз не открываем
+        if (this.menuWindow && !this.menuWindow.isDestroyed()) return this.closeMenu();
+        if (Date.now() - this.menuClosedAt < 250) return;
         this.menuOpenedAt = Date.now();
-        this.closeMenu();
         const items = this.menuItems();
         const shaped = this.deps.shaped;
         const pad = shaped ? 0 : MENU_PAD;
@@ -815,6 +873,7 @@ export class DynamicIsland {
             this.watched.off('moved', this.onMainMoved);
         }
         ipcMain.removeHandler('island:state');
+        ipcMain.removeHandler('island:volume');
         ipcMain.removeAllListeners('island:act');
         ipcMain.removeAllListeners('island:hover');
         if (this.window && !this.window.isDestroyed()) this.window.destroy();

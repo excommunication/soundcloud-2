@@ -33,7 +33,7 @@
                     <!-- Волосок прогресса у нижней кромки -->
                     <div class="mini" aria-hidden="true"><div class="mini-fill" id="mini-fill"></div></div>
                 </section>
-                <!-- Раскрытая: обложка и трек, прогресс, пять кнопок. Повтор, большая обложка, громкость, текст — в «⋯» -->
+                <!-- Раскрытая: обложка и трек, полоса перемотки во всю ширину со временем под ней, кнопки. Повтор, большая обложка, текст — в «⋯» -->
                 <section class="expanded" aria-hidden="true">
                     <div class="head">
                         <button class="art lg" id="art-lg" data-act="open" aria-label="Открыть SoundCloud 2"></button>
@@ -51,15 +51,30 @@
                         <div class="track" id="seek" role="slider" aria-label="Перемотка" tabindex="-1"><div class="fill" id="fill"></div></div>
                         <span id="duration">0:00</span>
                     </div>
-                    <div class="controls">
-                        <button class="ctl like" data-act="like" id="like" aria-label="Лайк" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 14s-5.5-3.3-5.5-7.3A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 2.1C13.5 10.7 8 14 8 14z" /></svg></button>
-                        <button class="ctl skip" data-act="previous" aria-label="Предыдущий"><svg viewBox="0 0 24 24"><path d="M11 6v12L2.5 12zM21.5 6v12L13 12z" /></svg></button>
-                        <button class="ctl main" data-act="toggle" id="play" aria-label="Играть">
-                            <svg viewBox="0 0 24 24" class="i-play"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11.2-7.2a.8.8 0 0 0 0-1.4L8.7 4.1a.8.8 0 0 0-1.2.7z" /></svg>
-                            <svg viewBox="0 0 24 24" class="i-pause"><rect x="6" y="4.5" width="4" height="15" rx="1.2" /><rect x="14" y="4.5" width="4" height="15" rx="1.2" /></svg>
-                        </button>
-                        <button class="ctl skip" data-act="next" aria-label="Следующий"><svg viewBox="0 0 24 24"><path d="M2.5 6v12l8.5-6zM13 6v12l8.5-6z" /></svg></button>
-                        <button class="ctl more" data-act="menu" id="more" aria-label="Ещё"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg></button>
+                    <!-- Лайк слева, транспорт строго по центру, справа громкость и «⋯». Наведение на громкость выдвигает
+                         ползунок на место транспорта; ушёл курсор с ряда — транспорт возвращается -->
+                    <div class="controls" id="controls">
+                        <div class="side left">
+                            <button class="ctl like" data-act="like" id="like" aria-label="Лайк" aria-pressed="false"><svg viewBox="0 0 16 16"><path d="M8 14s-5.5-3.3-5.5-7.3A3 3 0 0 1 8 4.6a3 3 0 0 1 5.5 2.1C13.5 10.7 8 14 8 14z" /></svg></button>
+                        </div>
+                        <div class="transport">
+                            <button class="ctl skip" data-act="previous" aria-label="Предыдущий"><svg viewBox="0 0 24 24"><path d="M11 6v12L2.5 12zM21.5 6v12L13 12z" /></svg></button>
+                            <button class="ctl main" data-act="toggle" id="play" aria-label="Играть">
+                                <svg viewBox="0 0 24 24" class="i-play"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11.2-7.2a.8.8 0 0 0 0-1.4L8.7 4.1a.8.8 0 0 0-1.2.7z" /></svg>
+                                <svg viewBox="0 0 24 24" class="i-pause"><rect x="6" y="4.5" width="4" height="15" rx="1.2" /><rect x="14" y="4.5" width="4" height="15" rx="1.2" /></svg>
+                            </button>
+                            <button class="ctl skip" data-act="next" aria-label="Следующий"><svg viewBox="0 0 24 24"><path d="M2.5 6v12l8.5-6zM13 6v12l8.5-6z" /></svg></button>
+                        </div>
+                        <div class="vol-panel" id="vol-panel" aria-hidden="true">
+                            <div class="vol-track" id="vol-track" role="slider" aria-label="Громкость" aria-valuemin="0" aria-valuemax="100" tabindex="-1"><div class="vol-fill" id="vol-fill"></div></div>
+                            <span class="vol-out" id="vol-out"></span>
+                        </div>
+                        <div class="side right">
+                            <button class="ctl vol" id="vol" aria-label="Громкость" data-level="2">
+                                <svg viewBox="0 0 24 24"><path class="spk" d="M3.5 9.2h3.2L11.4 5v14l-4.7-4.2H3.5z" /><path class="w1" d="M14.6 9.2a4 4 0 0 1 0 5.6" /><path class="w2" d="M17.3 6.6a7.6 7.6 0 0 1 0 10.8" /><path class="x" d="M15.2 9.6l4.8 4.8M20 9.6l-4.8 4.8" /></svg>
+                            </button>
+                            <button class="ctl more" data-act="menu" id="more" aria-label="Ещё"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg></button>
+                        </div>
                     </div>
                 </section>
             </main>
