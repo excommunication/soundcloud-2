@@ -4329,6 +4329,24 @@ it('P7: «Версии этого трека»: та же запись и дру
     expect(document.querySelector('.scw-dialog')).toBeNull();
 });
 
+it('«Не нравится» из хранилища держится за песней: перезалив с другим id и каналом не встаёт в очередь', async () => {
+    const reupload = (seed: number): WaveTrack[] => [
+        ...relatedTracks(seed),
+        { id: 8001, kind: 'track', title: 'RODDY RICCH - THE BOX', duration: 200000, policy: 'ALLOW', user_id: 7001, user: { id: 7001, username: 'Fan Channel' } },
+        { id: 8002, kind: 'track', title: 'Roddy Ricch - The Box (Sped Up)', duration: 160000, policy: 'ALLOW', user_id: 7002, user: { id: 7002, username: 'Speed Channel' } },
+    ];
+    const site = fakeSite(reupload);
+    // Отмечена загрузка LittleVictah: отметка в main хранит название, имя и id загрузчика, но не id перезалива
+    fakeExclusions([{ id: 8000, title: 'RODDY RICCH - THE BOX', artist: 'LittleVictah', artistId: 7000 }]);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.getElementById('sc-wave')!.querySelector<HTMLButtonElement>('.scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const ids = site.player.getQueue().slice().map((item) => item.sound.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids).not.toContain(8001);
+});
+
 it('A20: очередь сайта, ручное добавление и «Версии этого трека» не режутся запретами подбора', async () => {
     const slowed: WaveTrack = { id: 557, kind: 'track', title: 'Art - Song (Slowed)', duration: 260000, user_id: 902, user: { id: 902, username: 'Slow' }, permalink_url: 'https://soundcloud.com/slow/song-slowed' };
     const site = fakeSite(relatedTracks, (name, path, query) => {

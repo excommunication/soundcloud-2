@@ -98,6 +98,8 @@ export interface WaveFilter {
     /** «Не нравится» (с подтверждёнными копиями) и скрытые артисты: навсегда, в любом режиме */
     excludedTracks: Set<number>;
     excludedArtists: Set<number>;
+    /** Версии «Не нравится» по разбору названия (versionKey): та же песня на другой загрузке или канале тоже не возвращается */
+    excludedVersions?: Set<string>;
     /** «Скрыть другие версии»: семья по разбору названия и версии, которые в ней оставлены */
     excludedFamilies: Map<string, Set<string>>;
 }
@@ -256,7 +258,7 @@ export interface Seed {
 /** Вид отметки из меню и блока: «Не нравится», скрытый артист, «Не сейчас» у трека и артиста, «Больше такого» */
 export type MarkKind = 'track' | 'artist' | 'later-track' | 'later-artist' | 'more';
 /** Отметка волны из main: «Не нравится», скрытый артист, «Не сейчас» до until */
-export interface Excluded { id: number; title: string; artist: string; url: string; until?: number }
+export interface Excluded { id: number; title: string; artist: string; url: string; until?: number; artistId?: number }
 
 /** Отсев кандидатов поколения по фильтрам и источник «похожий артист любимого» для журнала диагностики */
 export interface WaveFilterStats {

@@ -1167,6 +1167,11 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         if (saved.paused || !config.resume) p.pauseCurrent({ userInitiated: true });
         else p.playCurrent({ userInitiated: true });
         state = active ? 'playing' : 'idle';
+        // Сессия записана до отметок или до их загрузки: отмеченное после перезапуска уходит из очереди, как при самой отметке
+        void ensureExclusions().then(() => {
+            const stale = queueView().items.some((item) => ours.has(item) && item.sound && !!known.get(item.sound.id) && isExcluded(known.get(item.sound.id)!.track));
+            if (!disposed && stale) purgeExcluded();
+        });
         render(); return true;
     }
     const queueControls = createPlayback({
@@ -1664,6 +1669,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             if (!entry || typeof entry.id !== 'number' || entry.id <= 0) continue;
             const item: Excluded = { id: entry.id, title: text(entry.title), artist: text(entry.artist), url: text(entry.url) };
             if (typeof entry.until === 'number') item.until = entry.until;
+            if (typeof entry.artistId === 'number' && entry.artistId > 0) item.artistId = entry.artistId;
             map.set(entry.id, item);
         }
     }
@@ -1785,8 +1791,23 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             dislikedCache = { groups: copyGroups, revision: exclusionsRevision, ids: confirmedCopies(excludedTracks.keys(), copyGroups) };
         return dislikedCache.ids;
     };
+    // «Не нравится» держится и за самой песней: перезалив на другом канале с тем же названием и исполнителем (версия по разбору
+    // названия) возвращался бы под другим id. Другие версии (ремикс, slowed) остаются; без разобранной семьи ключ пуст и не действует
+    let dislikedVersionCache: { revision: number; keys: Set<string> } | null = null;
+    const dislikedVersions = (): Set<string> => {
+        if (!dislikedVersionCache || dislikedVersionCache.revision !== exclusionsRevision) {
+            const keys = new Set<string>();
+            for (const entry of excludedTracks.values()) {
+                const key = versionKey({ id: entry.id, title: entry.title, user_id: entry.artistId, user: { id: entry.artistId, username: entry.artist } });
+                if (key) keys.add(key);
+            }
+            dislikedVersionCache = { revision: exclusionsRevision, keys };
+        }
+        return dislikedVersionCache.keys;
+    };
+    const dislikedTrack = (track: WaveTrack): boolean => disliked().has(track.id) || dislikedVersions().has(versionKey(track));
     const isExcluded = (track: WaveTrack): boolean =>
-        disliked().has(track.id) || excludedArtists.has(trackArtist(track)) || marked(laterTracks, track.id) || marked(laterArtists, trackArtist(track)) ||
+        dislikedTrack(track) || excludedArtists.has(trackArtist(track)) || marked(laterTracks, track.id) || marked(laterArtists, trackArtist(track)) ||
         (excludedFamilies.size > 0 && !(excludedFamilies.get(familyKey(track))?.has(versionKey(track)) ?? true)) ||
         (noRussian && seed?.kind !== 'library' && russianTrack(track));
     const liveKeys = (map: Map<number, Excluded>): number[] => [...map.keys()].filter((id) => marked(map, id));
@@ -1862,6 +1883,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             liked: p ? (filterMode === 'fresh' ? confirmedCopies(p.liked, copyGroups) : p.liked) : new Set(),
             skipped,
             excludedTracks: new Set([...disliked(), ...liveKeys(laterTracks)]),
+            excludedVersions: dislikedVersions(),
             excludedArtists: new Set([...excludedArtists.keys(), ...liveKeys(laterArtists)]),
             excludedFamilies,
         };
@@ -2756,8 +2778,12 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         if (!Item || !SoundModel) return [];
         const items: SiteQueueItem[] = [];
         const present = new Set((staying ?? player?.getQueue().slice() ?? []).map((item) => item.sound?.id));
+        // Последний рубеж: подбор мог начаться до «Не нравится» (фильтр снят раньше), а пул пережить отметку.
+        // Выбранное руками зерно остаётся, остальное отмеченное в очередь не встаёт
+        const chosen = new Set(seed?.tracks.map((track) => track.id) ?? []);
         for (const candidate of list) {
             if (present.has(candidate.track.id)) continue;
+            if (!chosen.has(candidate.track.id) && dislikedTrack(candidate.track)) continue;
             const sound = new SoundModel(candidate.track, { parse: true });
             if ((sound.isPlayable && !sound.isPlayable()) || sound.isSnippetized?.() || sound.isBlocked?.()) continue;
             const index = itemIndex++;

@@ -345,6 +345,17 @@ describe('фильтры', () => {
         expect(acceptCandidate(track(3, { title: 'Artist - Other Song' }), filter({ excludedFamilies: hidden }))).toBe(true);
     });
 
+    it('«Не нравится»: перезалив той же версии песни на другом канале не возвращается, другая версия и другая песня остаются', () => {
+        const disliked = track(1, { title: 'RODDY RICCH - THE BOX', user_id: 10, user: { id: 10, username: 'LittleVictah' } });
+        const versions = new Set([versionKey(disliked)]);
+        const other = { user_id: 20, user: { id: 20, username: 'Another Channel' } };
+        expect(versionKey(disliked)).not.toBe('');
+        expect(acceptCandidate(track(2, { title: 'Roddy Ricch - The Box', ...other }), filter({ excludedVersions: versions }))).toBe(false);
+        expect(acceptCandidate(track(3, { title: 'RODDY RICCH - THE BOX (Sped Up)', ...other }), filter({ excludedVersions: versions }))).toBe(true);
+        expect(acceptCandidate(track(4, { title: 'Roddy Ricch - Other Song', ...other }), filter({ excludedVersions: versions }))).toBe(true);
+        expect(acceptCandidate(track(2, { title: 'Roddy Ricch - The Box', ...other }), filter())).toBe(true);
+    });
+
     it('новый артист: у чужой песни на канале решают исполнители из названия, у своей ещё и аккаунт', () => {
         const history = [track(1, { user_id: 10, title: 'Known Artist - Hit', user: { id: 10, username: 'Big Channel' } }), track(2, { user_id: 20, title: 'Solo', user: { id: 20, username: 'Solo Act' } })];
         const names = artistNames(history);
