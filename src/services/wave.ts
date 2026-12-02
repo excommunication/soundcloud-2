@@ -1838,7 +1838,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const index = playing ? items.indexOf(playing) : -1;
             const bad = (item: SiteQueueItem | undefined): boolean => {
                 const candidate = item && ours.has(item) && item.sound ? known.get(item.sound.id) : undefined;
-                return !!candidate && isExcluded(candidate.track);
+                if (candidate) return isExcluded(candidate.track);
+                // Станция сайта в очереди впереди: поставленное руками остаётся, остальное под запретом уходит
+                return !!item?.sound && !item.explicit && !ours.has(item) && isExcluded(soundTrack(item.sound));
             };
             const sound = playing?.sound;
             const playingTrack = sound ? known.get(sound.id)?.track ?? { ...(sound.attributes ?? {}), id: sound.id } : null;
@@ -3483,6 +3485,11 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             currentAuto = ended && !byUser && !recentInput();
             currentLiked = likeButton()?.classList.contains('sc-button-selected') ?? false;
             if (sound) beginPlay(sound, byUser && lastInput.pick);
+            // Трек, который сайт поставил сам (станция автоплея после подборки), волна не выбирала, и мимо её отбора он
+            // проходит целиком. Под «Не нравится» он не играет: сменяется следующим. Выбранный человеком с нуля
+            // (не после трека волны) остаётся: это его решение
+            const arrived = p.getCurrentQueueItem();
+            if (sound && arrived && !arrived.explicit && !ours.has(arrived) && (!byUser || !!previous) && isExcluded(soundTrack(sound))) void skipPast(arrived);
             if (early && skipRun >= 2) pressTrait();
             if (early && skipRun >= 3) {
                 // Три быстрых пропуска подряд: человек ищет другое, развилка вместо пересборки вслепую (П8)
@@ -4946,6 +4953,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
     }
     interface CardLyricWord { at: number; text: string }
     let lyricsLine = -1;
+    const soundTrack = (sound: SiteSound): WaveTrack => ({ ...(sound.attributes ?? {}), id: sound.id });
     function outsideTrack(): WaveTrack | null {
         const sound = player?.getCurrentSound();
         if (!sound?.id || !sound.attributes) return null;
