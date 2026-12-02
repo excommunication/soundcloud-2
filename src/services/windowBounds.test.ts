@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WINDOW_MIN, contentLayout, fitWindowBounds } from './windowBounds';
+import { SIDEBAR, WINDOW_MIN, contentLayout, fitWindowBounds, sidebarCollapsed, sidebarWidthFor } from './windowBounds';
 
 const work = { x: 0, y: 0, width: 1920, height: 1040 };
 describe('размер окна', () => {
@@ -19,11 +19,36 @@ describe('размер окна', () => {
         expect(fitWindowBounds({ x: NaN, y: 0, width: NaN, height: Infinity }, work)).toEqual({ width: 1920, height: 1040 });
     });
 });
-describe('виды под шапкой', () => {
-    it('шапка сверху, страница под ней', () => {
-        expect(contentLayout({ width: 1200, height: 800 }, 32)).toEqual({ header: { x: 0, y: 0, width: 1200, height: 32 }, page: { x: 0, y: 32, width: 1200, height: 768 } });
+describe('виды вокруг левой панели', () => {
+    it('панель слева во всю высоту, шапка и страница правее неё', () => {
+        expect(contentLayout({ width: 1200, height: 800 }, 44, 248)).toEqual({
+            sidebar: { x: 0, y: 0, width: 248, height: 800 },
+            header: { x: 248, y: 0, width: 952, height: 44 },
+            page: { x: 248, y: 44, width: 952, height: 756 },
+        });
     });
-    it('высота не уходит в минус', () => {
-        expect(contentLayout({ width: 100, height: 10 }, 32).page.height).toBe(0);
+    it('узкая полоска сдвигает страницу на свою ширину', () => {
+        const layout = contentLayout({ width: 1000, height: 700 }, 44, SIDEBAR.collapsed);
+        expect(layout.page).toEqual({ x: 64, y: 44, width: 936, height: 656 });
+        expect(layout.header.x).toBe(64);
+    });
+    it('в полноэкранном режиме ни панели, ни шапки: страница на всё окно', () => {
+        const layout = contentLayout({ width: 1920, height: 1080 }, 0, sidebarWidthFor(1920, false, true));
+        expect(layout.sidebar.width).toBe(0);
+        expect(layout.page).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+    });
+    it('размеры не уходят в минус в крошечном окне', () => {
+        const layout = contentLayout({ width: 100, height: 10 }, 44, 248);
+        expect(layout.page.height).toBe(0);
+        expect(layout.page.width).toBe(0);
+        expect(layout.sidebar.width).toBe(100);
+    });
+    it('окно уже 1100 принудительно сворачивает панель, выбор человека остаётся при нём', () => {
+        expect(sidebarCollapsed(1099, false)).toBe(true);
+        expect(sidebarCollapsed(1100, false)).toBe(false);
+        expect(sidebarCollapsed(1600, true)).toBe(true);
+        expect(sidebarWidthFor(1000, false, false)).toBe(64);
+        expect(sidebarWidthFor(1400, false, false)).toBe(248);
+        expect(sidebarWidthFor(1400, true, false)).toBe(64);
     });
 });

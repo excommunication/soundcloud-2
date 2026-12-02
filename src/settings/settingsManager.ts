@@ -11,6 +11,9 @@ import type { SiteState } from '../services/siteModules';
 import { normalizeAppearance } from '../services/aurora';
 import { WINTER_KEY, winterEnabled } from '../services/wave/winter';
 import { ISLAND_KEY, normalizeIsland } from '../island/islandSettings';
+import type { Box } from '../services/windowBounds';
+
+type PageBox = Box & { x: number; y: number };
 
 const defaults: Record<string, string | number | boolean> = {
     minimizeToTray: false,
@@ -85,6 +88,11 @@ export class SettingsManager {
         private attach: (contents: WebContents) => void = () => undefined,
         private beforeOpen: () => void = () => undefined,
         private gpuRuntime?: GpuRuntimeState,
+        /** Место страницы справа от панели и под шапкой: настройки закрывают ровно его */
+        private pageBox: () => PageBox = () => {
+            const { width, height } = parentWindow.getContentBounds();
+            return { x: 0, y: 0, width, height };
+        },
     ) {
         this.parentWindow.on('resize', this.resize);
         this.parentWindow.once('closed', () => this.dispose());
@@ -161,11 +169,14 @@ export class SettingsManager {
             view.webContents.close();
         }
     }
-    // Панель накрывает всю страницу под шапкой: затемнение и окно по центру рисует сама settings.html
+    // Настройки это страница справа от панели и под шапкой: накрывают её целиком, панель и шапка остаются видны
     private updateBounds(): void {
         if (!this.view || this.parentWindow.isDestroyed()) return;
-        const bounds = this.parentWindow.getContentBounds();
-        this.view.setBounds({ x: 0, y: 32, width: bounds.width, height: Math.max(0, bounds.height - 32) });
+        this.view.setBounds(this.pageBox());
+    }
+    /** Панель сменила ширину или окно перестроилось: место страницы изменилось */
+    public relayout(): void {
+        this.updateBounds();
     }
     public getView(): WebContentsView | null {
         return this.view;

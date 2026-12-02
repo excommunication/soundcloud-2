@@ -282,8 +282,8 @@ if (gpuInProcess) {
 } else if (gpuInterrupted || process.argv.includes('--separate-gpu-process')) {
     app.commandLine.removeSwitch('in-process-gpu');
 }
-// header height for header BrowserView
-const HEADER_HEIGHT = 32;
+// Высота шапки: хлебные крошки, поиск и кнопки окна
+const HEADER_HEIGHT = 44;
 // macOS check
 const isMas = process.mas === true;
 
@@ -827,11 +827,17 @@ function adjustContentViews() {
     if (!mainWindow || mainWindow.isDestroyed() || !contentView || !headerView) return;
     // Свёрнутое окно отдаёт нулевой размер: виды остаются, где были, и встают на место при разворачивании
     if (mainWindow.isMinimized()) return;
-    // Полноэкранный режим «Для роликов» прячет шапку: страница на всё окно
-    const layout = contentLayout(mainWindow.getContentBounds(), mainWindow.isFullScreen() ? 0 : HEADER_HEIGHT);
+    const layout = windowLayout();
     headerView.setBounds(layout.header);
     contentView.setBounds(layout.page);
+    settingsManager?.relayout();
+    historyManager?.relayout();
     updateScreen?.layout();
+}
+// Места видов окна по его размеру. Полноэкранный режим «Для роликов» прячет шапку: страница на всё окно
+function windowLayout(): ReturnType<typeof contentLayout> {
+    const full = mainWindow.isFullScreen();
+    return contentLayout(mainWindow.getContentBounds(), full ? 0 : HEADER_HEIGHT, 0);
 }
 // Смена состояния окна (развернуть, восстановить, полный экран): на Windows событие resize при этом приходит не всегда
 // или с прошлым размером. Виды и слои поверх страницы (настройки, история, заставка) пересчитываются сразу и ещё раз
@@ -1097,7 +1103,7 @@ async function init() {
     mainWindow.addBrowserView(headerView);
     // Места видов считает adjustContentViews по размеру содержимого окна. setAutoResize больше не ставится: он двигал виды
     // вдобавок к нему, и после «развернуть» и «восстановить» страница уезжала под край или оставляла пустую полосу
-    headerView.setBounds(contentLayout(mainWindow.getContentBounds(), HEADER_HEIGHT).header);
+    headerView.setBounds(windowLayout().header);
     headerView.webContents.loadFile(path.join(__dirname, 'header', 'header.html'));
     headerView.webContents.on('did-finish-load', () => {
         if (recapPending) headerView?.webContents.send('history-recap', true);
@@ -1147,7 +1153,7 @@ async function init() {
     watchHiddenPage(mainWindow, () =>
         webContentsGone(contentView) ? Promise.resolve('gone') : contentView.webContents.executeJavaScript('document.visibilityState'),
     );
-    contentView.setBounds(contentLayout(mainWindow.getContentBounds(), HEADER_HEIGHT).page);
+    contentView.setBounds(windowLayout().page);
 
     protectContent(contentView.webContents, {
         openExternal: (url) => shell.openExternal(url),
@@ -1221,6 +1227,7 @@ async function init() {
         (contents) => shortcutService.attachToWebContents(contents),
         closeQueueDialog,
         gpuRuntime,
+        () => windowLayout().page,
     );
     proxyService = new ProxyService(contentView.webContents, store, queueToastNotification, (key) => translationService.translate(key));
     adblockService = new AdblockService(contentView.webContents.session, path.join(app.getPath('userData'), 'adblock-engine.bin'));
@@ -1544,6 +1551,7 @@ async function init() {
         fallbackUser: () => waveExclusions?.currentUser() ?? 0,
         language: appLanguage,
         reduceMotion: () => reduceMotionNow(),
+        page: () => windowLayout().page,
         beforeOpen: () => {
             closeQueueDialog();
             if (settingsManager.getView()) settingsManager.toggle();
