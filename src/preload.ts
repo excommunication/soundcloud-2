@@ -7,7 +7,12 @@ export function installEarlyBlocks(css: string): void {
     if (page.__scEarlyBlocks) { page.__scEarlyBlocks.update(css); return; }
     const style = document.createElement('style'); style.id = 'sc-early-blocks';
     const setStyle = (value: string): void => {
-        style.textContent = value + '\nhtml[data-sc-home] li.mixedModularHome__item:not([data-sc-shelf]){visibility:hidden!important}';
+        style.textContent = value + '\nhtml[data-sc-home] li.mixedModularHome__item:not([data-sc-shelf]){visibility:hidden!important}' +
+            // Обзор библиотеки: «Недавно играло» заменяется своей историей (wave/likes.ts), до этого родные плитки сайта
+            // не показываются, иначе секунду мигают чужие плейлисты и старый заголовок. Не дождались (волна выключена,
+            // история не пришла) — секция сама проявляется через 3 с: анимация сильнее обычного правила, но не !important
+            '\nhtml[data-sc-library] .collectionSection:is([data-sc-lib="recent"],:not([data-sc-lib])):not(.scl-recent-on):not(.scl-recent-off)>*{visibility:hidden;animation:sc-early-reveal 0s linear 3s forwards}' +
+            '\n@keyframes sc-early-reveal{to{visibility:visible}}';
     };
     setStyle(css);
     const patterns: Array<[string, RegExp]> = [
@@ -24,6 +29,14 @@ export function installEarlyBlocks(css: string): void {
         if (!style.isConnected) root.prepend(style);
         const home = location.pathname === '/' || location.pathname === '/discover';
         root.toggleAttribute('data-sc-home', home);
+        const library = /^\/you(\/library)?\/?$/.test(location.pathname);
+        root.toggleAttribute('data-sc-library', library);
+        if (library) {
+            for (const section of document.querySelectorAll('.collectionSection:not([data-sc-lib])')) {
+                const title = section.querySelector('.collectionSection__title, .collectionSection__heading, h2, h3')?.textContent?.replace(/\s+/g, ' ').trim();
+                if (title || section.querySelector('a[href*="/you/history"]')) section.setAttribute('data-sc-lib', section.querySelector('a[href*="/you/history"]') || /^(Recently played|Недавно играло|История прослушивания|Listening history)$/i.test(title ?? '') ? 'recent' : 'other');
+            }
+        }
         if (!home) return;
         for (const item of document.querySelectorAll('li.mixedModularHome__item:not([data-sc-shelf])')) {
             const title = item.querySelector('.mixedSelectionModule__titleText')?.textContent?.replace(/\s+/g, ' ').trim();

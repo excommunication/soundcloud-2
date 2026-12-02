@@ -4,7 +4,7 @@
 // была активность за последние 7 суток (JAM_LIMITS.idleMs) или есть хоть одно соединение; потом alarm стирает всё хранилище.
 import { DurableObject } from 'cloudflare:workers';
 import { JAM_LIMITS, cleanAvatar, cleanName, makeCode, parseClientMsg, parseCode, type JamServerMsg, type JamState } from '../../src/services/jam/protocol';
-import { addMember, memberOf, newState, pruneMembers, reduce, removeMember, shouldExpire, supersededConnections } from '../../src/services/jam/room';
+import { addMember, memberOf, newState, planJoin, pruneMembers, reduce, removeMember, shouldExpire, staleConnections } from '../../src/services/jam/room';
 
 interface Env {
     JAM_ROOM: DurableObjectNamespace<JamRoom>;
@@ -17,7 +17,12 @@ interface Stored {
 interface Attachment {
     id: string;
     cid?: string;
+    /** Вошёл с токеном хозяина */
+    host?: boolean;
+    /** Когда от сокета последний раз что-то приходило (мс) */
+    seen?: number;
 }
+type Conn = Attachment & { ws: WebSocket };
 
 function hex(bytes: Uint8Array): string {
     return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -95,6 +100,33 @@ export class JamRoom extends DurableObject<Env> {
     private broadcast(msgs: JamServerMsg[]): void {
         for (const ws of this.ctx.getWebSockets()) for (const msg of msgs) this.send(ws, msg);
     }
+    /** Все сокеты с участником (у вытесненных и выгнанных id пустой) */
+    private connections(): Conn[] {
+        const out: Conn[] = [];
+        for (const ws of this.ctx.getWebSockets()) {
+            const attached = ws.deserializeAttachment() as Attachment | null;
+            if (attached?.id) out.push({ ...attached, ws });
+        }
+        return out;
+    }
+    /** Сокет больше не считается участником и закрывается; его webSocketClose ничего не убирает */
+    private retire(ws: WebSocket, code: number, reason: string): void {
+        ws.serializeAttachment({ id: '' } satisfies Attachment);
+        try { ws.close(code, reason); } catch { /* уже закрыт */ }
+    }
+    /** Полуоткрытые сокеты (клиент уснул, сменил сеть, процесс убит) Cloudflare может не закрывать часами, и их участники
+     *  висели в списке. Клиент пингует раз в 20 с: молчащие дольше JAM_LIMITS.silenceMs закрываются, участники убираются */
+    private async sweep(now: number): Promise<void> {
+        const stale = staleConnections(this.connections(), now);
+        if (!stale.length) return;
+        for (const conn of stale) this.retire(conn.ws, 1001, 'stale');
+        const live = new Set(this.connections().map((conn) => conn.id));
+        const before = this.state();
+        const out = pruneMembers(before, live);
+        if (out.state === before) return;
+        await this.save(out.state);
+        this.broadcast(out.events);
+    }
 
     async fetch(request: Request): Promise<Response> {
         await this.load();
@@ -117,25 +149,15 @@ export class JamRoom extends DurableObject<Env> {
         const token = url.searchParams.get('token') ?? '';
         const asHost = token.length === this.stored.hostToken.length && same(token, this.stored.hostToken);
         const id = hex(random(4));
-        // После перезапуска объекта (выкладка, сбой) webSocketClose для старых сокетов не приходит: их участники остаются
-        // в хранилище. Перед входом убираем всех, у кого нет открытого сокета, иначе комната со временем «полна» призраков
-        // Тот же клиент (cid) вернулся по новому сокету: прежний, возможно полуоткрытый, сокет и его участник убираются,
-        // иначе в списке слушателей появляются двойники
+        // Перед входом из комнаты убираются: участники без открытого сокета (после перезапуска объекта webSocketClose для
+        // старых сокетов не приходит), прежние соединения того же клиента (тот же cid или тот же токен хозяина: иначе каждый
+        // перезаход добавлял двойника) и молчащие полуоткрытые сокеты
         const rawCid = url.searchParams.get('cid') ?? '';
         const cid = /^[0-9a-f]{16}$/.test(rawCid) ? rawCid : '';
         const avatar = cleanAvatar(url.searchParams.get('avatar'));
-        const conns: Array<Attachment & { ws: WebSocket }> = [];
-        for (const ws of this.ctx.getWebSockets()) {
-            const attached = ws.deserializeAttachment() as Attachment | null;
-            if (attached?.id) conns.push({ ...attached, ws });
-        }
-        const replaced = supersededConnections(this.state(), conns, { cid, name, avatar }).map((conn) => conn.ws);
-        const live = new Set(conns.filter((conn) => !replaced.includes(conn.ws)).map((conn) => conn.id));
-        const pruned = pruneMembers(this.state(), live);
-        for (const ws of replaced) {
-            ws.serializeAttachment({ id: '' } satisfies Attachment);
-            try { ws.close(1000, 'replaced'); } catch { /* уже закрыт */ }
-        }
+        const now = Date.now();
+        const pruned = planJoin(this.state(), this.connections(), { cid, name, avatar, host: asHost }, now);
+        for (const conn of pruned.replaced) this.retire(conn.ws, 1000, 'replaced');
         const added = addMember(pruned.state, { id, name, avatar }, asHost);
 
         const pair = new WebSocketPair();
@@ -150,7 +172,7 @@ export class JamRoom extends DurableObject<Env> {
             server.close(1013, 'full');
             return new Response(null, { status: 101, webSocket: client });
         }
-        server.serializeAttachment({ id, cid } satisfies Attachment);
+        server.serializeAttachment({ id, cid, host: asHost, seen: now } satisfies Attachment);
         // Остальные узнают о новом участнике; ему самому уходит снимок комнаты
         for (const ws of this.ctx.getWebSockets()) if (ws !== server) for (const event of [...pruned.events, ...added.events]) this.send(ws, event);
         await this.save(added.state);
@@ -167,13 +189,15 @@ export class JamRoom extends DurableObject<Env> {
             return;
         }
         const now = Date.now();
+        const attached = ws.deserializeAttachment() as Attachment | null;
+        // Отметка «живой» (и при отказе по частоте: сокет всё равно жив): не чаще раза в 5 с
+        if (attached?.id && (attached.seen === undefined || now - attached.seen > 5000)) ws.serializeAttachment({ ...attached, seen: now } satisfies Attachment);
         const window = this.rate.get(ws);
         if (!window || now - window.from > JAM_LIMITS.rateWindowMs) this.rate.set(ws, { from: now, count: 1 });
         else if (++window.count > JAM_LIMITS.rate) {
             this.send(ws, { t: 'error', code: 'rate' });
             return;
         }
-        const attached = ws.deserializeAttachment() as Attachment | null;
         const state = this.state();
         const sender = attached ? memberOf(state, attached.id) : undefined;
         const msg = parseClientMsg(message);
@@ -189,11 +213,12 @@ export class JamRoom extends DurableObject<Env> {
             for (const other of this.ctx.getWebSockets()) {
                 if ((other.deserializeAttachment() as Attachment | null)?.id !== id) continue;
                 this.send(other, { t: 'kicked' });
-                other.serializeAttachment({ id: '' } satisfies Attachment);
-                other.close(4001, 'kicked');
+                this.retire(other, 4001, 'kicked');
             }
         }
         if (msg.t !== 'ping') await this.touch();
+        // Пинги приходят от каждого раз в 20 с: заодно убираем тех, кто замолчал
+        else await this.sweep(now);
     }
 
     private async drop(ws: WebSocket): Promise<void> {

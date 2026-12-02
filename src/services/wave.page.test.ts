@@ -4952,3 +4952,130 @@ it('«Недавно играло» в обзоре библиотеки пок�
     expect(document.querySelector<HTMLAnchorElement>('.scl-rc-all')?.getAttribute('href')).toBe('/you/history');
     expect(site.api.callEndpoint.mock.calls.some(([name, , query]) => name === 'playHistoryTracks' && (query as { limit?: number }).limit === 40)).toBe(true);
 });
+
+it('«Недавно играло» без истории сразу отдаёт секцию сайту: ранние правила её больше не прячут', async () => {
+    history.replaceState(null, '', '/you/library');
+    document.body.innerHTML =
+        '<div class="collectionSection"><div class="collectionSection__top"><h2 class="collectionSection__title">Недавно играло</h2></div>' +
+        '<div class="lazyLoadingList"><ul><li class="badgeList__item"><div class="playableTile"><div class="sc-artwork"></div></div></li></ul></div></div>';
+    fakeSite(relatedTracks, (name) => (name === 'playHistoryTracks' ? { collection: [] } : undefined));
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(document.querySelector('.scl-recent')).toBeNull();
+    const section = document.querySelector('.collectionSection')!;
+    expect(section.classList.contains('scl-recent-off')).toBe(true);
+    expect(section.classList.contains('scl-recent-on')).toBe(false);
+});
+
+// Зацикливание на двух треках: после нажатого когда-то «Назад» сайт обходит недоступный трек назад, а не вперёд,
+// и дослушанный трек начинается снова. Волна перескакивает недоступный трек вперёд
+async function bounceSetup() {
+    const site = fakeSite(relatedTracks);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queue = site.player.getQueue().slice();
+    site.setItems(queue, 2);
+    position = 10000;
+    // Клик запуска уже не «недавнее действие человека»
+    await vi.advanceTimersByTimeAsync(5000);
+    position = 195000;
+    await vi.advanceTimersByTimeAsync(1100);
+    return { site, queue };
+}
+it('отскок назад от недоступного трека (опрос его застал): волна идёт дальше, а не по кругу между двумя', async () => {
+    const { site, queue } = await bounceSetup();
+    // Трек кончился, сайт перешёл на следующий, тот не зазвучал, и сайт вернулся назад
+    site.setItems(queue, 3);
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    site.setItems(queue, 2);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[4].sound.id);
+});
+it('отскок назад, который опрос не застал: дослушанный трек сам начался заново, волна ставит трек за недоступным', async () => {
+    const { site, queue } = await bounceSetup();
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[4].sound.id);
+});
+it('повтор трека включён: трек сам начинается заново и волна его не уводит', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div class="playControls"><button class="repeatControl m-one"></button></div>');
+    const { site, queue } = await bounceSetup();
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[2].sound.id);
+});
+it('человек нажал «Назад»: волна возврат не трогает', async () => {
+    const { site, queue } = await bounceSetup();
+    site.setItems(queue, 3);
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    site.setItems(queue, 2);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[2].sound.id);
+});
+it('догрузка не ставит трек, который уже стоит в очереди (поставленный руками)', async () => {
+    const site = fakeSite(relatedTracks);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queue = site.player.getQueue().slice();
+    const queuedIds = new Set(queue.map((item) => item.sound.id));
+    // Подходящие похожие, которых ещё нет в очереди: один из них человек сам поставил в конец
+    const spare = [1, 2, 3].flatMap((seed) => relatedTracks(seed)).filter((track) => track.policy !== 'SNIP' && !queuedIds.has(track.id));
+    expect(spare.length).toBeGreaterThan(1);
+    site.setItems([...queue, ...spare.map((track): FakeItem => ({ sound: { id: track.id, attributes: track }, explicit: true }))], 7);
+    await vi.advanceTimersByTimeAsync(1100);
+    const ids = site.player.getQueue().slice().map((item) => item.sound.id);
+    expect(new Set(ids).size).toBe(ids.length);
+});
+it('«Не нравится» у последнего трека очереди: волна догружает и сразу переходит на новый трек', async () => {
+    const site = fakeSite(relatedTracks);
+    const bridge = fakeExclusions();
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queue = site.player.getQueue().slice();
+    // Только текущий трек: догрузка ещё не успела
+    site.setItems(queue.slice(0, 1), 0);
+    const first = queue[0].sound.id;
+    document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(bridge.set).toHaveBeenCalledWith(77, 'track', expect.objectContaining({ id: first }), true);
+    expect(site.player.getCurrentSound()!.id).not.toBe(first);
+    expect(site.player.getQueue().slice().filter((item) => item.sound.id === first)).toHaveLength(1);
+});
+it('«Не нравится» у трека, с которого началась волна по играющему треку: он тоже сразу сменяется', async () => {
+    const site = fakeSite(relatedTracks, siteExtra);
+    const bridge = fakeExclusions();
+    const row = listRow();
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    site.setItems([{ sound: { id: 555 } }], 0);
+    rightClick(row.querySelector('.soundTitle__title')!);
+    choose('wave-track');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(site.player.getCurrentSound()?.id).toBe(555);
+    document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(bridge.set).toHaveBeenCalledWith(77, 'track', expect.objectContaining({ id: 555 }), true);
+    expect(site.player.getCurrentSound()?.id).not.toBe(555);
+});
+it('«Не нравится» не записался в main: играющий трек всё равно сменяется', async () => {
+    const site = fakeSite(relatedTracks);
+    const bridge = fakeExclusions();
+    bridge.set.mockResolvedValue(false as never);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(1100);
+    const first = site.player.getCurrentSound()!.id;
+    document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(site.player.getCurrentSound()!.id).not.toBe(first);
+});

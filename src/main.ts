@@ -1390,6 +1390,8 @@ async function init() {
         // Комната помнится на диске (в main: токен хозяина на страницу не отдаётся) и поднимается при запуске
         saved: { load: () => store.get('jamSession', null), save: (value) => (value ? store.set('jamSession', value) : store.delete('jamSession')) },
         reachable: async (httpBase) => (await fetch(httpBase + '/', { signal: AbortSignal.timeout(8000) })).ok,
+        // Постоянный id установки: перезаход после выхода или перезапуска вытесняет прежнее соединение, а не множит слушателя
+        identity: { load: () => store.get('jamClientId', ''), save: (cid) => store.set('jamClientId', cid) },
     }, (event) => {
         if (contentView && !webContentsGone(contentView)) contentView.webContents.send('jam:event', event);
     });

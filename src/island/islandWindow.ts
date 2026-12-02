@@ -37,11 +37,13 @@ export interface DynamicIslandDeps {
     shaped: boolean;
 }
 
-type MenuEntry = { id: string; label: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean } | { separator: true };
+type MenuEntry = { id: string; label: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean } | { separator: true } | { slider: 'volume'; label: string; value?: number };
 /** Размеры меню в px окна: должны совпадать с islandMenu.css */
 const MENU_WIDTH = 272;
 const MENU_ROW = 36;
 const MENU_SEPARATOR = 13;
+/** Строка громкости в меню: значок, ползунок и проценты */
+const MENU_SLIDER = 44;
 const MENU_INSET = 6;
 const MENU_RADIUS = 14;
 /** Поле под тень вокруг меню, пока окно прозрачное */
@@ -102,6 +104,8 @@ export class DynamicIsland {
     /** Курсор над свёрнутой плашкой, но ещё не остановился: окно полупрозрачное и пропускает клики насквозь */
     private ghost: ReturnType<typeof setInterval> | null = null;
     private watched: BrowserWindow | null = null;
+    /** Страница последней сказала «курсор над плашкой» (island:hover true) */
+    private pageHovered = false;
     private drag: { timer: ReturnType<typeof setInterval>; until: number; cursor: Electron.Point; from: Rectangle } | null = null;
 
     constructor(private readonly deps: DynamicIslandDeps, settings: IslandSettings) {
@@ -111,7 +115,6 @@ export class DynamicIsland {
         ipcMain.removeAllListeners('island:hover');
         ipcMain.removeAllListeners('island:drag');
         ipcMain.removeAllListeners('island:shape');
-        ipcMain.removeHandler('island:volume');
         ipcMain.removeAllListeners('island:seek');
         ipcMain.on('island:seek', (event, fraction: unknown) => {
             if (this.owns(event.sender) && typeof fraction === 'number' && Number.isFinite(fraction)) this.deps.seek(Math.max(0, Math.min(1, fraction)));
@@ -131,18 +134,16 @@ export class DynamicIsland {
             const scaled = { x: (x as number) * zoom, y: (y as number) * zoom, width: (width as number) * zoom, height: (height as number) * zoom };
             this.shapeRect = scaled;
             if (this.deps.shaped) this.window!.setShape(roundedShape(scaled, (radius as number) * zoom));
-        });
-        ipcMain.handle('island:volume', (event, value: unknown) => {
-            if (!this.owns(event.sender)) return -1;
-            const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
-            return this.deps.volume(next);
+            else this.catchResting();
         });
         ipcMain.handle('island:state', (event) => (this.owns(event.sender) ? this.state() : null));
         ipcMain.on('island:hover', (event, inside: unknown) => {
             if (!this.owns(event.sender)) return;
+            const was = this.pageHovered;
+            this.pageHovered = inside === true;
             if (inside === 'ghost') return this.startGhost();
             if (this.deps.shaped) {
-                if (inside !== true) this.raise();
+                if (inside !== true || !was) this.raise();
                 return;
             }
             // Над плашкой окно ловит мышь, вне её пропускает насквозь, но продолжает слышать движение
@@ -154,6 +155,10 @@ export class DynamicIsland {
                     this.window!.setOpacity(1);
                 }
                 this.window!.setIgnoreMouseEvents(false);
+                // Курсор пришёл на плашку: она должна быть самой верхней, иначе клик достаётся окну «поверх всех»,
+                // которое Windows успела поставить над ней (верх восстанавливался только уходом курсора или меню).
+                // Страница повторяет «над плашкой» раз в 300 мс, пока мышь движется: поднимать только на входе
+                if (!was) this.raise();
             } else {
                 this.window!.setIgnoreMouseEvents(true, { forward: true });
                 this.raise();
@@ -479,6 +484,19 @@ export class DynamicIsland {
         }, GHOST_STEP_MS);
     }
 
+    /** Плашка выросла (новый трек, клик) под неподвижным курсором: окно ещё сквозное, а страница без движения мыши
+     *  не узнает, что курсор над ней, и первый клик ушёл бы окну под островом. Проверяем курсор сами */
+    private catchResting(): void {
+        if (this.pageHovered || this.ghost || this.drag || !this.window || this.window.isDestroyed() || !this.window.isVisible()) return;
+        if (!this.cursorOnIsland(screen.getCursorScreenPoint())) return;
+        // Как будто курсор постоял на плашке в «призраке»: окно ловит мышь, страница считает его над собой
+        // (и потом сама скажет, когда он уйдёт, вернув окну сквозной режим)
+        this.pageHovered = true;
+        this.window.setIgnoreMouseEvents(false);
+        this.send('island:wake');
+        this.raise();
+    }
+
     private stopGhost(wake: boolean): void {
         if (!this.ghost) return;
         clearInterval(this.ghost);
@@ -487,8 +505,9 @@ export class DynamicIsland {
         this.window.setOpacity(1);
         if (wake || this.deps.shaped) this.window.setIgnoreMouseEvents(false);
         else this.window.setIgnoreMouseEvents(true, { forward: true });
+        this.pageHovered = wake;
         this.send(wake ? 'island:wake' : 'island:sleep');
-        if (!wake) this.raise();
+        this.raise();
     }
 
     // Нажатие: кнопку мыши main проверяет сам (GetAsyncKeyState). Сдвиг на 5 px начинает перетаскивание, отпускание
@@ -635,6 +654,10 @@ export class DynamicIsland {
             { id: 'previous', label: en ? 'Previous track' : 'Предыдущий трек' },
             { id: 'next', label: en ? 'Next track' : 'Следующий трек' },
             { id: 'like', icon: track.isLiked ? 'liked' : 'like', label: track.isLiked ? (en ? 'Remove like' : 'Убрать лайк') : (en ? 'Like' : 'Нравится') },
+            // Повтор и громкость ушли с плашки (на ней пять кнопок, как у острова iPhone): теперь они здесь
+            { id: 'repeat', label: en ? 'Repeat track' : 'Повтор трека', checked: track.isRepeat === true },
+            { separator: true },
+            { slider: 'volume', label: en ? 'Volume' : 'Громкость' },
             { separator: true },
             { id: 'open', label: en ? 'Open SoundCloud 2' : 'Открыть SoundCloud 2' },
             { id: 'copy', label: en ? 'Copy track link' : 'Копировать ссылку', disabled: !track.url },
@@ -656,7 +679,7 @@ export class DynamicIsland {
 
     private runMenu(id: string): void {
         switch (id) {
-            case 'toggle': case 'next': case 'previous': case 'like': this.deps.command(id); return;
+            case 'toggle': case 'next': case 'previous': case 'like': case 'repeat': this.deps.command(id); return;
             case 'open': this.deps.open(); return;
             case 'hide': this.hideUntilNext(); return;
             case 'lyrics': this.toggleLyrics(); return;
@@ -710,7 +733,7 @@ export class DynamicIsland {
         const shaped = this.deps.shaped;
         const pad = shaped ? 0 : MENU_PAD;
         const width = MENU_WIDTH;
-        const height = items.reduce((total, item) => total + ('separator' in item ? MENU_SEPARATOR : MENU_ROW), MENU_INSET * 2);
+        const height = items.reduce((total, item) => total + ('separator' in item ? MENU_SEPARATOR : 'slider' in item ? MENU_SLIDER : MENU_ROW), MENU_INSET * 2);
         const cursor = screen.getCursorScreenPoint();
         const area = screen.getDisplayNearestPoint(cursor).workArea;
         // Меню встаёт под плашкой, правым краем у курсора («⋯» справа), и не заходит на неё: раньше оно открывалось
@@ -733,8 +756,20 @@ export class DynamicIsland {
         if (shaped) menu.setShape(roundedShape({ x: 0, y: 0, width, height }, MENU_RADIUS));
         menu.webContents.setZoomFactor(1);
         ipcMain.removeHandler('island-menu:items');
+        ipcMain.removeHandler('island-menu:volume');
         ipcMain.removeAllListeners('island-menu:pick');
-        ipcMain.handle('island-menu:items', (event) => (this.menuWindow && event.sender === this.menuWindow.webContents ? { items, shaped } : null));
+        // Громкость читается со страницы при открытии меню; не вышло (-1) — строка видна, но неактивна
+        ipcMain.handle('island-menu:items', async (event) => {
+            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return null;
+            const level = await this.deps.volume().catch(() => -1);
+            return { items: items.map((item) => ('slider' in item ? { ...item, value: level } : item)), shaped };
+        });
+        // Ползунок громкости в меню: число 0..1 ставит, 'mute' переключает звук; меню при этом не закрывается
+        ipcMain.handle('island-menu:volume', (event, value: unknown) => {
+            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return -1;
+            const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+            return this.deps.volume(next);
+        });
         ipcMain.on('island-menu:pick', (event, id: unknown) => {
             if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return;
             this.closeMenu();
@@ -766,6 +801,7 @@ export class DynamicIsland {
         this.ghost = null;
         this.closeMenu();
         ipcMain.removeHandler('island-menu:items');
+        ipcMain.removeHandler('island-menu:volume');
         ipcMain.removeAllListeners('island-menu:pick');
         if (this.pauseTimer) clearTimeout(this.pauseTimer);
         if (this.beatsOn) this.deps.beats(false);
@@ -781,7 +817,6 @@ export class DynamicIsland {
         ipcMain.removeHandler('island:state');
         ipcMain.removeAllListeners('island:act');
         ipcMain.removeAllListeners('island:hover');
-        ipcMain.removeHandler('island:volume');
         if (this.window && !this.window.isDestroyed()) this.window.destroy();
         this.window = null;
     }

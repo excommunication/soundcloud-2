@@ -499,6 +499,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
     let currentDuration = 0;
     let currentLiked = false;
     let jumped = false;
+    // Место текущего трека в очереди сайта и пришёл ли он сам после конца прошлого: по ним виден отскок назад
+    let currentAt = -1;
+    let currentAuto = false;
     // Что сейчас нарисовано на кнопке блока: играет или пауза
     let shownPlaying = false;
     // В6: трек, обложка и цвет подложки в блоке сейчас; смена трека идёт переходом от них.
@@ -1793,30 +1796,59 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             id: entry.id, kind: 'track', title: entry.title, genre: entry.genre, tag_list: entry.tags, permalink_url: entry.url,
             user_id: entry.artistId || undefined, user: { id: entry.artistId || undefined, username: entry.artist },
         }));
-    // Исключённое уходит из подборки и из очереди впереди; играющий трек волны сразу сменяется следующим
-    function purgeExcluded(): void {
-        pool = pool.filter((item) => !isExcluded(item.track));
-        ownQueue = ownQueue.filter((item) => !isExcluded(item.track));
-        preview = preview.filter((item) => !isExcluded(item.track));
+    // Исключённое уходит из подборки и из очереди впереди; играющий трек волны сразу сменяется следующим.
+    // marked: что человек отметил только что (трек или артист). Играющий трек по нему сменяется, даже если он не из
+    // подборки: волна от уже игравшего трека, восстановленная сессия, вытесненный из known
+    function purgeExcluded(marked?: (track: WaveTrack) => boolean): void {
+        const drop = (item: WaveCandidate): boolean => isExcluded(item.track);
+        pool = pool.filter((item) => !drop(item));
+        ownQueue = ownQueue.filter((item) => !drop(item));
+        preview = preview.filter((item) => !drop(item));
+        // Резерв настроения и варианты развилки тоже уходят в очередь: отмеченное там не должно вернуться
+        moodReserve = moodReserve.filter((entry) => !drop(entry.candidate));
+        if (fork) {
+            fork.options = fork.options.filter((option) => !drop(option.candidate));
+            if (!fork.options.length) fork = null;
+        }
         const p = player;
         if (active && p) {
-            const { items, index } = queueView();
+            const { items } = queueView();
+            const playing = p.getCurrentQueueItem();
+            const index = playing ? items.indexOf(playing) : -1;
             const bad = (item: SiteQueueItem | undefined): boolean => {
                 const candidate = item && ours.has(item) && item.sound ? known.get(item.sound.id) : undefined;
                 return !!candidate && isExcluded(candidate.track);
             };
+            const sound = playing?.sound;
+            const playingTrack = sound ? known.get(sound.id)?.track ?? { ...(sound.attributes ?? {}), id: sound.id } : null;
+            const skipNow = index >= 0 && (bad(playing ?? undefined) || (!!marked && !!playingTrack && marked(playingTrack)));
             const kept = items.filter((item, i) => i <= index || !bad(item));
             if (kept.length !== items.length) p.getQueue().reset(kept);
-            if (bad(items[index])) {
-                const next = kept.slice(index + 1).find((item) => ours.has(item));
-                if (next) {
-                    jumped = true;
-                    p.setCurrentItem(next, {});
-                    p.playCurrent({ userInitiated: true });
-                }
-            }
-            void refill();
+            if (skipNow && playing) void skipPast(playing);
+            else void refill();
         }
+        render();
+    }
+    // Играющий трек сменяется следующим в очереди, поставленное руками тоже годится.
+    // Впереди пусто: сначала догрузка, потом переход. Сменили сами за это время: ничего не делаем
+    async function skipPast(from: SiteQueueItem): Promise<void> {
+        const p = player;
+        if (!p) return;
+        const next = (): SiteQueueItem | undefined => {
+            const items = p.getQueue().slice();
+            const at = items.indexOf(from);
+            return at < 0 ? undefined : items.slice(at + 1).find((item) => !!item.sound);
+        };
+        let target = next();
+        if (!target) {
+            await refill();
+            if (p.getCurrentQueueItem() !== from) return;
+            target = next();
+        }
+        if (!target) return;
+        jumped = true;
+        p.setCurrentItem(target, {});
+        p.playCurrent({ userInitiated: true });
         render();
     }
 
@@ -2593,6 +2625,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const vote = votes.get(candidate.track.id);
             return qualityScore(candidate.track) + (vote ? consensusScore(vote.count, vote.rank, vote.size) : 0);
         };
+        // Отмеченное («Не нравится», скрытый артист), пока шёл сбор, в пул не идёт: чистка пула его ещё не видела
+        for (let i = found.length - 1; i >= 0; i--) if (isExcluded(found[i].track)) found.splice(i, 1);
         // Пресет: в пул идёт подходящее настроению (от 0,5), остальное ждёт в добивке по убыванию оценки
         const matched = mood ? splitByMood(found, observed, observedBy) : found;
         if (mood) lookupPlaylistMoods(found.filter((candidate) => !matched.includes(candidate)));
@@ -2651,6 +2685,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             if (!item) break;
             if (!fromOwn) {
                 pool = pool.filter((entry) => entry !== item);
+                // Страховка от гонок с отметками: найденное с «Не нравится» в очередь не встаёт.
+                // Своя подборка не проверяется: «Все треки артиста» играет и скрытого артиста
+                if (isExcluded(item.track)) continue;
                 pooled.add(item);
                 pickedInGeneration++;
             }
@@ -2711,11 +2748,16 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             libMode: seed?.kind === 'library' ? seed.library?.mode : undefined, ...(mood ? { preset: mood } : {}),
         };
     }
-    function makeItems(list: WaveCandidate[]): SiteQueueItem[] {
+    // staying: элементы, которые останутся в очереди сайта рядом с новыми (по умолчанию вся очередь). Трек, который там
+    // уже стоит, второй раз не ставится: поставленное руками, восстановленное из сессии и замена недоступного трека
+    // (автозамена) не должны повторить уже сыгранное или стоящее впереди
+    function makeItems(list: WaveCandidate[], staying?: SiteQueueItem[]): SiteQueueItem[] {
         const Item = player?.getQueue().model;
         if (!Item || !SoundModel) return [];
         const items: SiteQueueItem[] = [];
+        const present = new Set((staying ?? player?.getQueue().slice() ?? []).map((item) => item.sound?.id));
         for (const candidate of list) {
+            if (present.has(candidate.track.id)) continue;
             const sound = new SoundModel(candidate.track, { parse: true });
             if ((sound.isPlayable && !sound.isPlayable()) || sound.isSnippetized?.() || sound.isBlocked?.()) continue;
             const index = itemIndex++;
@@ -2725,6 +2767,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             itemTrace.set(item, queueTrace(++givenInGeneration));
             rememberKnown(candidate.track.id, candidate);
             seedGiven.add(candidate.track.id);
+            present.add(candidate.track.id);
             items.push(item);
         }
         return items;
@@ -2798,7 +2841,10 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         }
         const batch = first ? [first, ...preview.filter((item) => item.track.id !== first.track.id)] : preview;
         preview = [];
-        const items = makeItems(batch);
+        // Очередь заменяется целиком, а при волне от играющего трека остаются он и поставленное руками
+        const current = queueView();
+        const staying = keepCurrent ? current.items.slice(0, current.index + 1).concat(current.items.slice(current.index + 1).filter((item) => item.explicit && !ours.has(item))) : [];
+        const items = makeItems(batch, staying);
         if (!items.length) {
             state = 'empty';
             render();
@@ -2865,11 +2911,20 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         const { items, index } = queueView();
         return items.slice(index + 1).filter((item) => ours.has(item)).length;
     };
-    let refilling = false;
-    async function refill(): Promise<void> {
-        if (!active || refilling || !player) return;
-        if (aheadOfCurrent() > REFILL_AT) return;
-        refilling = true;
+    // Идущая догрузка: второй вызов ждёт её же, а не уходит сразу (переход после «Не нравится» ждёт новые треки)
+    let refilling: Promise<void> | null = null;
+    function refill(): Promise<void> {
+        if (!active || !player) return Promise.resolve();
+        if (refilling) return refilling;
+        if (aheadOfCurrent() > REFILL_AT) return Promise.resolve();
+        const run = refillOnce().finally(() => {
+            if (refilling === run) refilling = null;
+        });
+        refilling = run;
+        return run;
+    }
+    async function refillOnce(): Promise<void> {
+        if (!player) return;
         const own = generation;
         try {
             await ensurePool(BATCH);
@@ -2882,8 +2937,6 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             } else if (exhausted && aheadOfCurrent() === 0 && seed?.kind !== 'artistAll') releaseAutoplay(player);
         } catch (error) {
             console.warn('Волна: догрузка не удалась', error);
-        } finally {
-            refilling = false;
         }
         render();
     }
@@ -2913,7 +2966,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const candidate = item.sound ? known.get(item.sound.id) : undefined;
             if (candidate) recentKeys.push(spacingKeys(candidate.track));
         }
-        const added = makeItems(takeFromPool(back.length + own.length));
+        const added = makeItems(takeFromPool(back.length + own.length), items.slice(0, index + 1).concat(kept));
         p.getQueue().reset(items.slice(0, index + 1).concat(kept, added));
         render();
     }
@@ -3087,15 +3140,15 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             console.warn('Волна: подбор не удался', error);
         }
         if (own !== generation || !active || !ownsQueue()) return;
-        const fresh = makeItems(takeFromPool(BATCH));
+        const { items, index } = queueView();
+        const head = items.slice(0, index + 1);
+        const explicit = items.slice(index + 1).filter((item) => item.explicit && !ours.has(item));
+        const fresh = makeItems(takeFromPool(BATCH), head.concat(explicit));
         if (!fresh.length) {
             state = 'empty';
             render();
             return;
         }
-        const { items, index } = queueView();
-        const head = items.slice(0, index + 1);
-        const explicit = items.slice(index + 1).filter((item) => item.explicit && !ours.has(item));
         p.getQueue().reset(head.concat(explicit, fresh));
         holdAutoplay(p);
         state = 'playing';
@@ -3352,7 +3405,18 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             if (recentInput()) seekWatch.user();
             seekWatch.sample(id, positionOf(sound), p.isPlaying());
         }
+        const playingAt = (): number => {
+            const item = p.getCurrentQueueItem();
+            return item ? p.getQueue().slice().indexOf(item) : -1;
+        };
         if (id !== currentId) {
+            // Отскок (зацикливание на двух треках): после нажатого когда-то «Назад» сайт обходит недоступный трек назад,
+            // а не вперёд. Прошлый трек пришёл сам после конца своего соседа, не зазвучал, и сайт сам вернулся назад:
+            // волна перескакивает недоступный трек вперёд, иначе два трека играют по кругу
+            const at = playingAt();
+            const bounced = !!currentId && !!sound && active && !recentInput() && currentAuto && currentPosition < 1500 && at >= 0 && currentAt > at && !repeatOne() && ownsQueue();
+            const failedAt = currentAt;
+            const ended = !!currentId && currentDuration > 0 && currentPosition >= currentDuration - 15000;
             const previous = known.get(currentId);
             // Клик, которым трек поставили, его пропуском не считается: не загрузился и сайт сам ушёл дальше
             // (зашифрованный трек, сбой сети) сразу после клика, это не пропуск человеком
@@ -3389,6 +3453,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             currentSince = Date.now();
             currentPosition = 0;
             currentDuration = durationOf(sound);
+            currentAt = at;
+            currentAuto = ended && !byUser && !recentInput();
             currentLiked = likeButton()?.classList.contains('sc-button-selected') ?? false;
             if (sound) beginPlay(sound, byUser && lastInput.pick);
             if (early && skipRun >= 2) pressTrait();
@@ -3407,9 +3473,20 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
                 rebuildAhead();
                 void changeCourse();
             } else if (early || late) rebuildAhead();
+            if (bounced) void escapeBounce(failedAt);
             render();
         } else if (sound) {
-            currentPosition = positionOf(sound);
+            const position = positionOf(sound);
+            // Тот же отскок, если опрос не застал недоступный трек: дослушанный трек сам начался заново без повтора трека
+            const at = playingAt();
+            if (active && !recentInput() && currentDuration > 0 && currentPosition >= currentDuration - 15000 && position < 5000 && !repeatOne() &&
+                at >= 0 && at + 1 < p.getQueue().length && ownsQueue()) {
+                currentPosition = position;
+                void escapeBounce(at + 1);
+                return;
+            }
+            currentAt = at;
+            currentPosition = position;
             if (currentPosition >= 10000) journal(id);
             const liked = likeButton()?.classList.contains('sc-button-selected') ?? false;
             if (liked !== currentLiked) {
@@ -3436,6 +3513,35 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             return;
         }
         void refill();
+    }
+    // Повтор трека включён: кнопкой сайта в баре или состоянием плеера
+    function repeatOne(): boolean {
+        return document.querySelector('.playControls .repeatControl')?.classList.contains('m-one') === true || player?.getState('repeat') === 'one';
+    }
+    // Сайт отскочил назад от недоступного трека (место failed): волна ставит следующий за ним. Впереди пусто: сначала
+    // догрузка. Недоступный трек остаётся позади, «Назад» к нему не мешает
+    async function escapeBounce(failed: number): Promise<void> {
+        const p = player;
+        if (!p) return;
+        const from = p.getCurrentQueueItem();
+        const bad = p.getQueue().slice()[failed];
+        const next = (): SiteQueueItem | undefined => {
+            const items = p.getQueue().slice();
+            const at = bad ? items.indexOf(bad) : -1;
+            return at < 0 ? undefined : items.slice(at + 1).find((item) => !!item.sound);
+        };
+        console.warn('Волна: сайт вернулся назад от недоступного трека, он пропускается', bad?.sound?.id ?? 0);
+        let target = next();
+        if (!target) {
+            await refill();
+            if (p.getCurrentQueueItem() !== from) return;
+            target = next();
+        }
+        if (!target) return;
+        jumped = true;
+        p.setCurrentItem(target, {});
+        p.playCurrent({ userInitiated: true });
+        render();
     }
     // Очередь наша, пока в ней на текущем месте или дальше стоят треки волны; иначе пользователь включил своё
     function ownsQueue(): boolean {
@@ -3843,6 +3949,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const saved = id ? await host.soundcloudAPI?.waveExclusions?.set(id, kind, entry, excluded) : false;
             if (saved !== true) {
                 showToast(T.toastNotSaved);
+                // Отметка не записалась, но играющий трек человек убрал: он сменяется и так
+                const playing = player?.getCurrentQueueItem();
+                if (excluded && active && playing && (kind === 'track' || kind === 'later-track') && playing.sound?.id === entry.id) void skipPast(playing);
                 return;
             }
             const maps: Record<MarkKind, Map<number, Excluded>> = { track: excludedTracks, artist: excludedArtists, 'later-track': laterTracks, 'later-artist': laterArtists, more: moreTracks };
@@ -3887,8 +3996,10 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             };
             // «Не сейчас», «Не нравится» и скрытый аккаунт отменяются из плашки: убранный трек уже не вернётся на место, но снова может попасть в волну
             showToast(toasts[kind][excluded ? 0 : 1], excluded && kind !== 'more' ? () => void setExcluded(kind, target, false) : undefined);
-            if (excluded && kind !== 'more') purgeExcluded();
-            else render();
+            if (excluded && kind !== 'more') {
+                const id = entry.id;
+                purgeExcluded(kind === 'track' || kind === 'later-track' ? (track) => track.id === id : (track) => trackArtist(track) === id);
+            } else render();
         } catch (error) {
             console.warn('Волна: отметка не поставлена', error);
             showToast(T.toastFailed);
@@ -6263,7 +6374,10 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         exclusionsPromise = null;
         // Из F1 могли снять «Больше такого»: профиль вкуса тоже перечитывается
         tasteAt = 0;
-        void ensureExclusions();
+        // Из F1 отметки и прибавляются (восстановление из копии): подборка и очередь впереди чистятся по новым
+        void ensureExclusions().then(() => {
+            if (!disposed) purgeExcluded();
+        });
     };
     window.addEventListener('pagehide', dispose, { once: true });
     window.addEventListener('online', onOnline);
