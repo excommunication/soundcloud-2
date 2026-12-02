@@ -129,6 +129,19 @@ describe('Джем: очередь «Далее»', () => {
         expect(rows.every((row) => row.querySelector('[aria-label="Убрать"]'))).toBe(true);
         section.dispose();
     });
+    it('участники: строка на каждого, короткий список без своей прокрутки; стиль с ровными отступами и зазором под полосу', async () => {
+        const { section } = open([]);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const list = document.querySelector('.scj-members')!;
+        expect(list.querySelectorAll('.scj-member')).toHaveLength(2);
+        expect(list.classList.contains('scj-scroll')).toBe(false);
+        expect(list.textContent).toContain('Я (ты)');
+        const css = document.getElementById('sc-jam-style')!.textContent!;
+        expect(css).toContain('padding:16px 8px 16px 16px');
+        expect(css).toContain('scrollbar-gutter:stable');
+        expect(css).toMatch(/\.scj-scroll\{max-height:\d+px;overflow-x:hidden;overflow-y:auto/);
+        section.dispose();
+    });
 });
 
 describe('Джем: трек из меню очереди', () => {

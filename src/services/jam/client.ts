@@ -29,6 +29,8 @@ export interface JamClientDeps {
     saved?: { load(): unknown; save(value: JamSavedSession | null): void };
     /** Отвечает ли сервер вообще (GET корня): отличает «комнаты нет» от «нет сети» при восстановлении */
     reachable?(httpBase: string): Promise<boolean>;
+    /** Постоянный id этой установки (cid) на диске: живёт дольше записи комнаты, переживает выход и перезапуск */
+    identity?: { load(): unknown; save(cid: string): void };
 }
 /** Что помним между запусками: к какой комнате вернуться и под каким именем */
 export interface JamSavedSession {
@@ -51,7 +53,7 @@ export function parseSavedSession(value: unknown): JamSavedSession | null {
     const token = typeof v.token === 'string' && (v.token === '' || /^[0-9a-f]{48}$/.test(v.token)) ? v.token : null;
     const server = typeof v.server === 'string' && v.server.length <= 200 ? v.server : null;
     if (!code || !name || token === null || !server) return null;
-    const cid = typeof v.cid === 'string' && /^[0-9a-f]{16}$/.test(v.cid) ? v.cid : '';
+    const cid = typeof v.cid === 'string' && CID.test(v.cid) ? v.cid : '';
     return { code, token, name, avatar: cleanAvatar(v.avatar), server, cid };
 }
 
@@ -85,7 +87,10 @@ export function backoffDelay(attempt: number, random: number): number {
 }
 
 export const JAM_MAX_ATTEMPTS = 8;
+/** Столько без единого сообщения от сервера (pong приходит на каждый пинг раз в 20 с): соединение мёртвое, переподключаемся */
+export const JAM_SILENCE_MS = 50000;
 
+const CID = /^[0-9a-f]{16}$/;
 function newCid(): string {
     let out = '';
     for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
@@ -120,6 +125,8 @@ export class JamClient {
     private persisted = false;
     /** Один cid на весь процесс: перезаход в комнату (выход и новый вход, обрыв посреди выхода) вытесняет прежнее соединение, а не множит участника */
     private cid = '';
+    /** Когда от сервера последний раз что-то пришло по текущему сокету */
+    private heardAt = 0;
 
     constructor(private readonly deps: JamClientDeps, private readonly emit: (event: JamUiEvent) => void) {}
 
@@ -173,14 +180,23 @@ export class JamClient {
         if (saved.server !== base.http) return false;
         ++this.generation;
         this.session = { base, code: saved.code, token: saved.token, name: saved.name, avatar: saved.avatar, cid: this.clientId(saved.cid), restoring: true };
-        this.persisted = true;
+        // Старая запись без cid: дописать его после hello, иначе каждый запуск приходил бы с новым cid и множил участника
+        this.persisted = !!saved.cid;
         this.setStatus('connecting');
         this.open();
         return true;
     }
+    /** cid: из записи комнаты, иначе постоянный id установки, иначе новый (и он запоминается навсегда) */
     private clientId(saved?: string): string {
         if (saved) this.cid = saved;
-        if (!this.cid) this.cid = newCid();
+        if (!this.cid) {
+            let stored: unknown = '';
+            try { stored = this.deps.identity?.load(); } catch { /* диск недоступен */ }
+            this.cid = typeof stored === 'string' && CID.test(stored) ? stored : newCid();
+            if (stored !== this.cid) {
+                try { this.deps.identity?.save(this.cid); } catch { /* не критично: запомнится в записи комнаты */ }
+            }
+        }
         return this.cid;
     }
     /** Выход по кнопке: комната забывается и при следующем запуске не поднимается */
@@ -259,29 +275,47 @@ export class JamClient {
             this.attempt = 0;
             this.samples = [];
             this.pings.clear();
+            this.heardAt = this.deps.now();
             this.burst(5);
         };
         socket.onmessage = (event) => {
-            if (generation === this.generation) this.message(event.data);
+            if (generation !== this.generation || socket !== this.socket) return;
+            this.heardAt = this.deps.now();
+            this.message(event.data);
         };
         socket.onerror = () => undefined;
-        socket.onclose = (event) => this.dropped(generation, event.code);
+        // Закрылся прежний сокет (уже заменённый новым): переподключение не нужно, иначе два сокета вытесняли бы друг друга
+        socket.onclose = (event) => {
+            if (socket === this.socket) this.dropped(generation, event.code);
+        };
     }
     /** n быстрых пингов подряд для медианы, потом редкие: они же держат соединение живым */
     private burst(left: number): void {
         const generation = this.generation;
-        this.ping();
+        if (!this.ping()) return;
         this.pingTimer = this.deps.timers.set(() => {
             if (generation !== this.generation) return;
             this.pingTimer = null;
             this.burst(left > 1 ? left - 1 : 0);
         }, left > 1 ? 250 : 20000);
     }
-    private ping(): void {
+    /** false: соединение признано мёртвым и уже переподключается, пинги по нему больше не нужны */
+    private ping(): boolean {
         const at = this.deps.now();
+        // Полуоткрытое соединение (сон, смена сети): onclose может не прийти никогда. Сервер молчит дольше
+        // JAM_SILENCE_MS — закрываем сами и переподключаемся с тем же cid, сервер вытеснит прежний сокет
+        if (this.heardAt && at - this.heardAt > JAM_SILENCE_MS && this.socket) {
+            const socket = this.socket;
+            socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+            try { socket.close(4100, 'silent'); } catch { /* уже закрыт */ }
+            this.socket = null;
+            this.dropped(this.generation, 1006);
+            return false;
+        }
         this.pings.set(at, at);
         if (this.pings.size > 8) this.pings.delete(this.pings.keys().next().value as number);
         try { this.socket?.send(JSON.stringify({ t: 'ping', c: at })); } catch { /* закроется само */ }
+        return true;
     }
     private message(raw: unknown): void {
         if (typeof raw !== 'string') return;

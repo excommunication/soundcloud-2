@@ -90,7 +90,7 @@ describe('джем: запись комнаты на диске', () => {
         t.sockets[0].onopen?.({});
         t.hello(t.sockets[0]);
         t.client.suspend();
-        expect(t.disk()).toEqual(SAVED);
+        expect(t.disk()).toEqual({ ...SAVED, cid: expect.stringMatching(/^[0-9a-f]{16}$/) });
         t.client.restore(BASE);
         t.client.leave();
         expect(t.disk()).toBeNull();
@@ -126,7 +126,7 @@ describe('джем: запись комнаты на диске', () => {
         t.hello(t.sockets[0]);
         for (let i = 0; i <= JAM_MAX_ATTEMPTS; i++) { tail(t.sockets)!.onclose?.({ code: 1006 }); t.fire(); }
         expect(tail(t.events)).toMatchObject({ status: 'idle', reason: 'network' });
-        expect(t.disk()).toEqual(SAVED);
+        expect(t.disk()).toEqual({ ...SAVED, cid: expect.stringMatching(/^[0-9a-f]{16}$/) });
     });
     it('токен хозяина не попадает ни в снимок, ни в события для страницы', async () => {
         const t = setup();
@@ -134,5 +134,45 @@ describe('джем: запись комнаты на диске', () => {
         t.sockets[0].onopen?.({});
         t.hello(t.sockets[0]);
         expect(JSON.stringify([t.events, t.client.snapshot()])).not.toContain(TOKEN);
+    });
+});
+
+describe('джем: постоянный cid', () => {
+    const cidOf = (url: string): string | null => new URL(url).searchParams.get('cid');
+    it('старая запись без cid: cid дописывается после hello, следующий запуск идёт с тем же cid', () => {
+        const first = setup(SAVED);
+        first.client.restore(BASE);
+        first.sockets[0].onopen?.({});
+        first.hello(first.sockets[0]);
+        const saved = first.disk() as JamSavedSession;
+        expect(saved.cid).toBe(cidOf(first.sockets[0].url));
+        first.client.suspend();
+        // Перезапуск приложения: новый клиент, тот же диск
+        const second = setup(saved);
+        second.client.restore(BASE);
+        expect(cidOf(second.sockets[0].url)).toBe(saved.cid);
+    });
+    it('id установки переживает выход из комнаты и перезапуск', () => {
+        let stored: unknown = undefined;
+        const make = () => {
+            const sockets: FakeSocket[] = [];
+            const client = new JamClient({
+                connect: (url) => { const socket = new FakeSocket(url); sockets.push(socket); return socket; },
+                post: async () => ({ status: 200, body: { code: 'ABC234', hostToken: TOKEN } }),
+                now: () => 0,
+                random: () => 1,
+                timers: { set: () => null, clear: () => undefined },
+                identity: { load: () => stored, save: (cid) => { stored = cid; } },
+            }, () => undefined);
+            return { client, sockets };
+        };
+        const a = make();
+        a.client.join(BASE, 'ABC234', 'Me', '');
+        a.client.leave();
+        const b = make();
+        b.client.join(BASE, 'ABC234', 'Me', '');
+        expect(cidOf(a.sockets[0].url)).toMatch(/^[0-9a-f]{16}$/);
+        expect(cidOf(b.sockets[0].url)).toBe(cidOf(a.sockets[0].url));
+        expect(stored).toBe(cidOf(a.sockets[0].url));
     });
 });
