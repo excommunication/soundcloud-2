@@ -36,6 +36,7 @@ import { detectNvidiaAdapter } from './services/gpuDetection';
 import { TimeoutError, withTimeout } from './utils/withTimeout';
 import { tintIcon } from './services/devIcon';
 import { revealWindow } from './services/revealWindow';
+import { BRAINROT_SCRIPT, isBrainrotQuery } from './services/brainrot';
 import { SIDEBAR, WINDOW_MIN, contentLayout, fitWindowBounds, sidebarCollapsed, sidebarWidthFor } from './services/windowBounds';
 import { SITE_ROUTES, isSettingsSection, isSiteRoute, sidebarView as buildChromeView, type HomeFocus, type SidebarLabel, type SidebarView } from './sidebar/sidebarModel';
 import { registerSidebarIpc } from './ipc/sidebarIpc';
@@ -468,6 +469,7 @@ function sidebarState(): Record<string, unknown> {
     return {
         // Временно раскрытая панель выглядит развёрнутой, хотя страница под ней не сдвинута
         collapsed: sidebarCollapsed(width, sidebarPreferCollapsed()) && !sidebarPeek,
+        peek: sidebarPeek,
         forced: width < SIDEBAR.autoCollapseBelow,
         active: chromeView().active,
         jamLive: sidebarFlags.jamLive,
@@ -516,6 +518,16 @@ function expandSidebar(open: string): void {
     } else store.set('sidebarCollapsed', false);
     adjustContentViews();
     pushSidebar(open ? { open } : {});
+}
+/** Курсор задержался на свёрнутой полоске: панель временно раскрывается поверх страницы, не сдвигая её и не забирая фокус.
+ *  Ушёл курсор — панель сама просит sidebar-peek-end */
+function peekSidebar(): void {
+    if (!mainWindow || mainWindow.isDestroyed() || !sidebarView || sidebarPeek) return;
+    if (!sidebarCollapsed(mainWindow.getContentBounds().width, sidebarPreferCollapsed())) return;
+    sidebarPeek = true;
+    try { mainWindow.setTopBrowserView(sidebarView); } catch (error) { console.warn('Панель не поднята над страницей:', error); }
+    adjustContentViews();
+    pushSidebar();
 }
 /** Настройки и итоги закрываются, прежде чем пункт панели откроет страницу сайта */
 function closeOverlays(): void {
@@ -621,6 +633,11 @@ function runVibe(text: string): void {
 // Общее поле шапки: «Поиск» открывает страницу поиска (вставленная ссылка на SoundCloud открывается сразу), «Волна» настраивает волну
 function runHeaderSearch(text: string, mode: 'search' | 'wave'): void {
     closeOverlays();
+    // Пасхалка: «колхоз», «ковры», «паркур» включают и выключают сплит-скрин в углу страницы
+    if (isBrainrotQuery(text)) {
+        if (contentView && !webContentsGone(contentView)) void contentView.webContents.executeJavaScript(BRAINROT_SCRIPT).catch((error: unknown) => console.warn('Пасхалка не запустилась:', error));
+        return;
+    }
     if (mode === 'wave') {
         runVibe(text);
     } else {
@@ -1954,6 +1971,7 @@ async function init() {
         toggle: toggleSidebar,
         expand: expandSidebar,
         peekEnd: endPeek,
+        peek: peekSidebar,
         state: sidebarState,
         texts: sidebarTexts,
     });

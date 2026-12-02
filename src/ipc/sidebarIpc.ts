@@ -13,6 +13,8 @@ export interface SidebarIpcDeps {
     expand(open: string): void;
     /** Esc в панели: закрыть временно раскрытую поверх страницы */
     peekEnd(): void;
+    /** Курсор задержался на полоске: раскрыть поверх страницы, пока он там */
+    peek(): void;
     state(): unknown;
     texts(): Record<string, string>;
 }
@@ -37,6 +39,9 @@ export function registerSidebarIpc(ipc: IpcRegistry, deps: SidebarIpcDeps): void
     });
     ipc.on('sidebar-peek-end', (event) => {
         if (trustedLocal(event)) deps.peekEnd();
+    });
+    ipc.on('sidebar-peek', (event) => {
+        if (trustedLocal(event)) deps.peek();
     });
     ipc.handle('get-sidebar-state', (event) => {
         if (!trustedLocal(event)) throw new Error('Недопустимый отправитель IPC');

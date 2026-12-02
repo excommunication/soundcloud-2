@@ -19,7 +19,7 @@ const LISTENERS = [
     'soundcloud:wave-journal:add', 'soundcloud:wave-signals:add', 'switch-account', 'title-bar-double-click', 'toggle-settings',
     'update-screen-action', 'update-screen-later',
     // Шапка: общее поле и возврат фокуса; левая панель
-    'header-search', 'header-release', 'sidebar-action', 'sidebar-expand', 'sidebar-peek-end', 'sidebar-toggle',
+    'header-search', 'header-release', 'sidebar-action', 'sidebar-expand', 'sidebar-peek', 'sidebar-peek-end', 'sidebar-toggle',
 ];
 const HANDLERS = [
     'backup-auto', 'backup-folder', 'backup-pick', 'backup-restore', 'backup-save', 'backup-state', 'check-updates', 'export-diagnostics', 'get-accounts',
@@ -52,6 +52,6 @@ describe('каналы обработчиков', () => {
         expect([...ipc.handlers.keys()].sort()).toEqual([...HANDLERS].sort());
         expect([...ipc.listeners.values()].every((list) => list.length === 1)).toBe(true);
         // 98: левая панель и общее поле шапки добавили 9 каналов, кнопки шапки (лайки, очередь, история, меню оформления, кнопки навигации) убрали 5; 94: с soundcloud:island-beat (удары для эквалайзера острова); 89: 88 с update-screen-action (2.9.0) и show-appearance-menu (меню режимов оформления)
-        expect(LISTENERS.length + HANDLERS.length).toBe(98);
+        expect(LISTENERS.length + HANDLERS.length).toBe(99);
     });
 });

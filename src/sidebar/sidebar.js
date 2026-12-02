@@ -1,6 +1,8 @@
 // Левая панель: пункты, подсветка по маршруту, меню профиля. Что открыто и куда идти, решает main: страница присылает состояние
 // и просит действие по id пункта
 const api = window.sidebarAPI;
+// Панель раскрыта наведением поверх страницы (см. внизу): main присылает это в состоянии
+let peeking = false;
 const send = (channel, ...args) => api.send(channel, ...args);
 
 let texts = {};
@@ -43,8 +45,6 @@ function setGroup(group, open) {
     // Раскрытая группа целиком в поле зрения: у «Настроек» 13 разделов, и низ уходил под край списка
     if (open && !was) window.requestAnimationFrame(() => ($('.si.on', wrap) || sub).scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
 }
-// Подпункты выезжают лесенкой: номер каждого — в переменную для задержки в CSS (CSSOM, не инлайн-стиль, CSP не мешает)
-for (const sub of $$('.sub')) [...sub.children].forEach((node, index) => node.style.setProperty('--i', String(index)));
 // Тени у краёв списка, только когда за краем есть пункты
 const navList = $('#nav');
 function navEdges() {
@@ -275,6 +275,8 @@ document.body.addEventListener('keydown', (event) => {
 
 api.on('sidebar-state', (next) => {
     setState(next);
+    peeking = !!(next && next.peek);
+    document.body.classList.toggle('peek', peeking);
     // Раскрытие из полоски: открыть группу или меню, которые просили
     if (next && typeof next.open === 'string') {
         if (next.open === 'profile') openMenu();
@@ -297,3 +299,19 @@ Promise.all([
     }),
     api.invoke('get-sidebar-state').then(setState),
 ]).catch((error) => console.error('Панель не получила состояние:', error));
+
+// Наведение на свёрнутую полоску: через 350 мс панель раскрывается поверх страницы, через 300 мс после ухода курсора прячется.
+// Кнопка свёртывания не раскрывает: по ней жмут, чтобы закрепить панель. Открытое меню профиля держит панель
+let peekTimer = 0;
+function wantPeek(on, delay) {
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => {
+        if (on && document.body.classList.contains('collapsed') && !peeking) send('sidebar-peek');
+        else if (!on && peeking && !menuOpen()) send('sidebar-peek-end');
+    }, delay);
+}
+document.body.addEventListener('mouseover', (event) => {
+    if (event.target instanceof window.Element && event.target.closest('#collapse')) return clearTimeout(peekTimer);
+    wantPeek(true, peeking ? 0 : 350);
+});
+document.documentElement.addEventListener('mouseleave', () => wantPeek(false, 300));

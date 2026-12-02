@@ -5,7 +5,7 @@ import { isSidebarAction, registerSidebarIpc, type SidebarIpcDeps } from './side
 function setup() {
     const ipc = new FakeIpc();
     const own = fakeEvent();
-    const deps: SidebarIpcDeps = { trustedLocal: trusting(own), action: vi.fn(), toggle: vi.fn(), expand: vi.fn(), peekEnd: vi.fn(), state: () => ({ collapsed: false }), texts: () => ({ sidebarWave: 'Моя волна' }) };
+    const deps: SidebarIpcDeps = { trustedLocal: trusting(own), action: vi.fn(), toggle: vi.fn(), expand: vi.fn(), peekEnd: vi.fn(), peek: vi.fn(), state: () => ({ collapsed: false }), texts: () => ({ sidebarWave: 'Моя волна' }) };
     registerSidebarIpc(ipc, deps);
     return { ipc, own, deps };
 }
@@ -18,7 +18,8 @@ describe('обработчики левой панели', () => {
         await ipc.send('sidebar-toggle', stranger);
         await ipc.send('sidebar-expand', stranger, 'library');
         await ipc.send('sidebar-peek-end', stranger);
-        expect([deps.action, deps.toggle, deps.expand, deps.peekEnd].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
+        await ipc.send('sidebar-peek', stranger);
+        expect([deps.action, deps.toggle, deps.expand, deps.peekEnd, deps.peek].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
         for (const channel of ['get-sidebar-state', 'get-sidebar-texts']) await expect(ipc.invoke(channel, stranger)).rejects.toThrow('Недопустимый отправитель IPC');
     });
     it('действие проходит только по известному id', async () => {

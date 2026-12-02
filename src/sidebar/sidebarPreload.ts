@@ -5,6 +5,7 @@ const SEND_CHANNELS = new Set([
     'sidebar-toggle',
     'sidebar-expand',
     'sidebar-peek-end',
+    'sidebar-peek',
     'switch-account',
     'add-account',
     'logout-account',
