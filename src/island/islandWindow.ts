@@ -102,6 +102,8 @@ export class DynamicIsland {
     /** Курсор над свёрнутой плашкой, но ещё не остановился: окно полупрозрачное и пропускает клики насквозь */
     private ghost: ReturnType<typeof setInterval> | null = null;
     private watched: BrowserWindow | null = null;
+    /** Страница последней сказала «курсор над плашкой» (island:hover true) */
+    private pageHovered = false;
     private drag: { timer: ReturnType<typeof setInterval>; until: number; cursor: Electron.Point; from: Rectangle } | null = null;
 
     constructor(private readonly deps: DynamicIslandDeps, settings: IslandSettings) {
@@ -131,6 +133,7 @@ export class DynamicIsland {
             const scaled = { x: (x as number) * zoom, y: (y as number) * zoom, width: (width as number) * zoom, height: (height as number) * zoom };
             this.shapeRect = scaled;
             if (this.deps.shaped) this.window!.setShape(roundedShape(scaled, (radius as number) * zoom));
+            else this.catchResting();
         });
         ipcMain.handle('island:volume', (event, value: unknown) => {
             if (!this.owns(event.sender)) return -1;
@@ -140,9 +143,11 @@ export class DynamicIsland {
         ipcMain.handle('island:state', (event) => (this.owns(event.sender) ? this.state() : null));
         ipcMain.on('island:hover', (event, inside: unknown) => {
             if (!this.owns(event.sender)) return;
+            const was = this.pageHovered;
+            this.pageHovered = inside === true;
             if (inside === 'ghost') return this.startGhost();
             if (this.deps.shaped) {
-                if (inside !== true) this.raise();
+                if (inside !== true || !was) this.raise();
                 return;
             }
             // Над плашкой окно ловит мышь, вне её пропускает насквозь, но продолжает слышать движение
@@ -154,6 +159,10 @@ export class DynamicIsland {
                     this.window!.setOpacity(1);
                 }
                 this.window!.setIgnoreMouseEvents(false);
+                // Курсор пришёл на плашку: она должна быть самой верхней, иначе клик достаётся окну «поверх всех»,
+                // которое Windows успела поставить над ней (верх восстанавливался только уходом курсора или меню).
+                // Страница повторяет «над плашкой» раз в 300 мс, пока мышь движется: поднимать только на входе
+                if (!was) this.raise();
             } else {
                 this.window!.setIgnoreMouseEvents(true, { forward: true });
                 this.raise();
@@ -479,6 +488,19 @@ export class DynamicIsland {
         }, GHOST_STEP_MS);
     }
 
+    /** Плашка выросла (новый трек, клик) под неподвижным курсором: окно ещё сквозное, а страница без движения мыши
+     *  не узнает, что курсор над ней, и первый клик ушёл бы окну под островом. Проверяем курсор сами */
+    private catchResting(): void {
+        if (this.pageHovered || this.ghost || this.drag || !this.window || this.window.isDestroyed() || !this.window.isVisible()) return;
+        if (!this.cursorOnIsland(screen.getCursorScreenPoint())) return;
+        // Как будто курсор постоял на плашке в «призраке»: окно ловит мышь, страница считает его над собой
+        // (и потом сама скажет, когда он уйдёт, вернув окну сквозной режим)
+        this.pageHovered = true;
+        this.window.setIgnoreMouseEvents(false);
+        this.send('island:wake');
+        this.raise();
+    }
+
     private stopGhost(wake: boolean): void {
         if (!this.ghost) return;
         clearInterval(this.ghost);
@@ -487,8 +509,9 @@ export class DynamicIsland {
         this.window.setOpacity(1);
         if (wake || this.deps.shaped) this.window.setIgnoreMouseEvents(false);
         else this.window.setIgnoreMouseEvents(true, { forward: true });
+        this.pageHovered = wake;
         this.send(wake ? 'island:wake' : 'island:sleep');
-        if (!wake) this.raise();
+        this.raise();
     }
 
     // Нажатие: кнопку мыши main проверяет сам (GetAsyncKeyState). Сдвиг на 5 px начинает перетаскивание, отпускание

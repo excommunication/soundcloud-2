@@ -306,13 +306,12 @@
         if (look === 'gradient') light = (luminance(first) + luminance(second)) / 2 > 0.6;
         root.dataset.tone = light ? 'light' : 'dark';
         // Непрозрачность только в прозрачном окне: в режиме совместимости (shaped) фон за плашкой чёрный и сквозь неё не виден
-        const cover = settings.layout === 'cover';
-        const alpha = shaped || cover || !(settings.opacity >= 0.3 && settings.opacity <= 1) ? 1 : settings.opacity;
+        // «Большая обложка» прозрачна так же, как маленькая плашка
+        const alpha = shaped || !(settings.opacity >= 0.3 && settings.opacity <= 1) ? 1 : settings.opacity;
         if (look === 'white') root.style.setProperty('--island-bg', withAlpha('#f5f5f7', alpha));
         else if (look === 'black') root.style.setProperty('--island-bg', withAlpha('#000000', alpha));
         else if (look === 'color') root.style.setProperty('--island-bg', withAlpha(first, alpha));
         else if (look === 'gradient') root.style.setProperty('--island-bg', 'linear-gradient(135deg,' + withAlpha(first, alpha) + ',' + withAlpha(second, alpha) + ')');
-        else if (cover) root.style.setProperty('--island-bg', '#18181b');
         else root.style.removeProperty('--island-bg');
     }
 
@@ -563,9 +562,35 @@
         press = null;
         island.classList.remove('dragging');
     }
+    // Нажатие левой кнопкой, которое страница видела. Windows не отдаёт нажатие (WM_LBUTTONDOWN) окну без фокуса,
+    // которое нельзя активировать (focusable: false): Chromium отвечает на WM_MOUSEACTIVATE «не активировать и съесть»,
+    // и до страницы доходит только отпускание. Поэтому первый клик по острову, пока впереди другое окно, пропадал,
+    // а правый клик работал (contextmenu в Windows приходит на отпускании) и после меню остров уже «оживал»
+    let pressSeen = false;
+    // Клик уже отработан по одинокому отпусканию (см. mouseup ниже)
+    let lonelyDone = false;
+    // Отпускание приходит и после pointerup, и как mouseup: запоминаем, было ли у него нажатие, до сброса
+    let upHadPress = false;
+    let upAt = 0;
+    // Кнопка зажата, а нажатия страница не видела: откуда курсор начал так двигаться. Если это перенос чего-то
+    // из другого окна на остров (ушёл дальше 5 px), отпускание не клик
+    let heldFrom = null;
+    document.addEventListener('pointerup', (event) => {
+        if (event.button !== 0) return;
+        upHadPress = pressSeen;
+        upAt = Date.now();
+        pressSeen = false;
+    }, true);
+    document.addEventListener('mousemove', (event) => {
+        if (!(event.buttons & 1)) heldFrom = null;
+        else if (!pressSeen && !heldFrom) heldFrom = { x: event.screenX, y: event.screenY };
+    }, true);
     // Любое новое нажатие левой кнопкой начинается с чистого листа, в том числе на ползунках (они гасят всплытие)
     document.addEventListener('pointerdown', (event) => {
         if (event.button !== 0) return;
+        pressSeen = true;
+        lonelyDone = false;
+        heldFrom = null;
         swallowClick = false;
         // Новое нажатие не бывает посреди перетаскивания: значит, его конец потерялся
         if (dragging) {
@@ -651,23 +676,54 @@
     });
     // Во время перетаскивания окно едет за курсором с запозданием, курсор может на миг выйти за плашку: это не уход
     document.addEventListener('mouseleave', () => !dragging && setHovered(false));
+    // Отпускание без нажатия: нажатие съела система (см. pressSeen). Считаем это кликом по тому, что под курсором
+    document.addEventListener('mouseup', (event) => {
+        if (event.button !== 0) return;
+        const hadPress = Date.now() - upAt < 100 ? upHadPress : pressSeen;
+        const held = heldFrom;
+        pressSeen = false;
+        upAt = 0;
+        heldFrom = null;
+        const carried = held && Math.hypot(event.screenX - held.x, event.screenY - held.y) > 5;
+        const lonely = !hadPress && !carried && !dragging && island.contains(event.target);
+        if (!lonely) return;
+        // Окно точно ловит мышь, раз отпускание дошло: напомнить main, как и при обычном нажатии
+        if (ghosting || !hovered) {
+            ghosting = false;
+            clearTimeout(ghostGuard);
+            hovered = true;
+            clearTimeout(collapseTimer);
+        }
+        api.hover(true);
+        // Обычный click тем же путём: его ловят и кнопки со своими обработчиками (звук), и общий обработчик ниже
+        event.target.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, view: window, button: 0, clientX: event.clientX, clientY: event.clientY, screenX: event.screenX, screenY: event.screenY }));
+        // Если браузер всё же пришлёт свой click за этим отпусканием, второй раз не жать
+        lonelyDone = true;
+    }, true);
     document.addEventListener('click', (event) => {
+        if (lonelyDone && event.isTrusted) {
+            lonelyDone = false;
+            return;
+        }
         if (swallowClick) {
             swallowClick = false;
             return;
         }
-        const target = event.target instanceof window.Element ? event.target.closest('[data-act]') : null;
+        activate(event.target);
+    });
+    function activate(eventTarget) {
+        const target = eventTarget instanceof window.Element ? eventTarget.closest('[data-act]') : null;
         if (target && expanded()) {
             if (target.dataset.act === 'previous') backAt = Date.now();
             api.act(target.dataset.act);
             return;
         }
         // Без раскрытия по наведению плашка раскрывается кликом
-        if (island.contains(event.target) && !expanded()) {
+        if (island.contains(eventTarget) && !expanded()) {
             pinned = true;
             setExpanded(true);
         }
-    });
+    }
     document.addEventListener('contextmenu', (event) => {
         event.preventDefault();
         if (island.contains(event.target)) api.act('menu');

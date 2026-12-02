@@ -174,31 +174,26 @@ html.shaped .progress .fill::after { display: none; }
 .vol-fill { height: 100%; width: 100%; border-radius: inherit; background: rgba(var(--fg), 0.82); transform: scaleX(var(--v, 0)); transform-origin: 0 50%; }
 .volume[data-level='0'] .vol-fill { background: rgba(var(--fg), 0.35); }
 
-/* Управление: шесть кнопок, «играть» точно по центру. Слева лайк, в центре предыдущий/играть/следующий, справа открыть и «⋯» */
-.controls { display: grid; grid-template-columns: 34px 34px 1fr 34px 44px 34px 34px 1fr 34px 34px; column-gap: 8px; align-items: center; height: 38px; padding: 0 2px; }
-.controls > [data-act='like'] { grid-column: 1; }
-/* Текст песни рядом с лайком, в пустой колонке слева: только в «Большой обложке», где текст и показывается */
-.controls > [data-act='lyrics'] { grid-column: 2; display: none; }
+/* Управление: лайк, (текст песни), предыдущий, играть, следующий, повтор, обложка, открыть, «⋯» */
+.controls { display: flex; justify-content: space-between; align-items: center; height: 38px; margin: 0 -8px; }
+/* Ряд кнопок: равные промежутки по всей ширине, края значков совпадают с краями полос выше (у кнопки 9 px поля вокруг
+   значка, поэтому ряд шире на 8 px с каждой стороны). Раньше была сетка с фиксированными колонками: в 364 px она не
+   влезала (388 px), правые кнопки уезжали к самой кромке плашки и «⋯» почти выходил за неё */
+.controls > [data-act='lyrics'] { display: none; }
 html[data-layout='cover'] .controls > [data-act='lyrics'] { display: grid; }
-.controls > [data-act='previous'] { grid-column: 4; }
-.controls > [data-act='toggle'] { grid-column: 5; }
-.controls > [data-act='next'] { grid-column: 6; }
-.controls > [data-act='repeat'] { grid-column: 7; }
-.controls > [data-act='cover'] { grid-column: 8; justify-self: end; }
 .ctl.cov svg, .ctl.rep svg { fill: none; }
 .ctl.rep[aria-pressed='true'] { color: var(--accent); }
 .ctl.cov[aria-pressed='true'] { color: var(--accent); }
-.controls > [data-act='open'] { grid-column: 9; }
-.controls > [data-act='menu'] { grid-column: 10; }
 .ctl.lyr svg { fill: none; }
 .ctl.lyr[aria-pressed='false'] { color: rgba(var(--fg), 0.4); }
 .ctl.lyr[aria-pressed='true'] { color: var(--accent); }
-.ctl { width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; color: rgba(var(--fg), 0.82); transition: background 120ms, transform 160ms var(--spring), color 120ms; }
+.ctl { flex: none; width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; color: rgba(var(--fg), 0.82); transition: background 120ms, transform 160ms var(--spring), color 120ms; }
 .ctl:hover { background: rgba(var(--fg), 0.1); color: rgb(var(--fg)); }
 .ctl:active { transform: scale(0.88); }
 .ctl svg { width: 16px; height: 16px; fill: currentColor; }
-.ctl.main { width: 44px; height: 44px; margin: -3px 0; color: rgb(var(--fg)); }
-.ctl.main svg { width: 22px; height: 22px; }
+.ctl.main { color: rgb(var(--fg)); }
+/* Пауза и пуск того же размера кнопки, что и остальные: значок чуть крупнее, потому что он сплошной и короче по ширине */
+.ctl.main svg { width: 18px; height: 18px; }
 .ctl.main .i-pause, html.playing .ctl.main .i-play { display: none; }
 html.playing .ctl.main .i-pause { display: block; }
 .ctl.like[aria-pressed='true'] { color: var(--accent); }
@@ -388,6 +383,9 @@ html[data-layout='cover'][data-lyrics='over'].lyric-on.lyric-live .head .meta, h
 /* Кнопка текста: поверх обложки — с подложкой цвета обложки, строкой — просто цветом обложки */
 html[data-lyrics='over'] .ctl.lyr[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
-/* Большая обложка: сплошная плашка */
-html[data-layout='cover'] .island { background: var(--island-bg, #18181b); }
-html[data-layout='cover'] .backdrop { background-color: #111; }
+/* Большая обложка: та же полупрозрачная плашка, что и маленькая (стекло или свой цвет с прозрачностью из настроек),
+   а свет обложки лежит поверх неё тоже полупрозрачным: сквозь плашку видно рабочий стол, текст читается за счёт тёмной
+   толщи стекла и затемнения снизу. Раньше здесь был сплошной #18181b и непрозрачный размытый фон */
+html[data-layout='cover'] .backdrop { background-color: transparent; }
+html[data-layout='cover'] .island[data-state='expanded'] .backdrop { opacity: 0.5; }
+html.shaped[data-layout='cover'] .island[data-state='expanded'] .backdrop { opacity: 0.35; }
