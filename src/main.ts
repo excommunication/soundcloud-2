@@ -17,7 +17,7 @@ import { waveQuietScript, waveScript } from './services/wave';
 import { quietOptionsOf, type QuietOptions } from './services/wave/quiet';
 import { pageMotionScript } from './services/pageMotion';
 import { playerAreaScript } from './services/playerArea';
-import { searchLinkScript } from './services/searchLink';
+import { pastedLink, searchLinkScript } from './services/searchLink';
 import { searchHistoryScript } from './services/searchHistory';
 import { WaveJournal } from './services/waveJournal';
 import { flushOnSessionEnd } from './services/sessionEnd';
@@ -36,7 +36,9 @@ import { detectNvidiaAdapter } from './services/gpuDetection';
 import { TimeoutError, withTimeout } from './utils/withTimeout';
 import { tintIcon } from './services/devIcon';
 import { revealWindow } from './services/revealWindow';
-import { WINDOW_MIN, contentLayout, fitWindowBounds } from './services/windowBounds';
+import { SIDEBAR, WINDOW_MIN, contentLayout, fitWindowBounds, sidebarCollapsed, sidebarWidthFor } from './services/windowBounds';
+import { SITE_ROUTES, isSettingsSection, isSiteRoute, sidebarView as buildChromeView, type HomeFocus, type SidebarLabel, type SidebarView } from './sidebar/sidebarModel';
+import { registerSidebarIpc } from './ipc/sidebarIpc';
 import { NARROW_CSS } from './services/narrowLayout';
 import { watchHiddenPage } from './services/hiddenPageWatchdog';
 import { registerWindowIpc } from './ipc/windowIpc';
@@ -171,6 +173,7 @@ const store = new Store<Record<string, unknown>>({
         theme: 'dark',
         minimizeToTray: false,
         navigationControlsEnabled: false,
+        sidebarCollapsed: false,
         trackParserEnabled: true,
         richPresencePreviewEnabled: false,
         autoUpdateEnabled: true,
@@ -207,9 +210,10 @@ let waveJournal: WaveJournal | null = null;
 let waveExclusions: WaveExclusions | null = null;
 let waveSignals: WaveSignals | null = null;
 let historyManager: HistoryManager | null = null;
-// Сводка прошлой недели ждёт просмотра: точка у кнопки истории; проверка при загрузке сайта и раз в полчаса
-let recapPending = false;
+// Сводка прошлой недели ждёт просмотра: точка у «Итогов» в левой панели; проверка при загрузке сайта и раз в полчаса
 let recapTimer: ReturnType<typeof setInterval> | undefined;
+// Непрочитанные уведомления сайта для точки в левой панели
+let chromeTimer: ReturnType<typeof setInterval> | undefined;
 let listeningLibrary: LibraryService | null = null;
 let radarScheduler: RadarScheduler | null = null;
 let presenceService: PresenceService;
@@ -405,7 +409,7 @@ function pagePainted(): Promise<unknown> {
 function focusTopView(): void {
     if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
     const settings = settingsManager?.getView()?.webContents;
-    const pages = [settings, headerView?.webContents, contentView?.webContents];
+    const pages = [settings, headerView?.webContents, sidebarView?.webContents, contentView?.webContents];
     if (historyManager?.focused() || pages.some((contents) => contents && !contents.isDestroyed() && contents.isFocused())) return;
     if (settings && !settings.isDestroyed()) settings.focus();
     else if (!historyManager?.focus() && contentView && !webContentsGone(contentView)) contentView.webContents.focus();
@@ -435,6 +439,232 @@ function closeQueueDialog(): void {
     }
 }
 
+// ---- Левая панель и общая шапка ----
+const SIDEBAR_TEXT_KEYS = [
+    'sidebarNav', 'sidebarCollapse', 'sidebarExpand', 'sidebarWave', 'sidebarHome', 'sidebarFeed', 'sidebarLibrary', 'sidebarLikes', 'sidebarSets', 'sidebarAlbums',
+    'sidebarFollowing', 'sidebarSiteHistory', 'sidebarQueue', 'sidebarJam', 'sidebarLive', 'sidebarRecap', 'sidebarRecapReady', 'sidebarAppearance', 'sidebarSettings', 'sidebarNotifications',
+    'sidebarNotificationsNew', 'sidebarMessages', 'sidebarProfile', 'sidebarProfileMenu', 'sidebarSwitchAccount', 'sidebarAddAccount', 'sidebarAccountsHint', 'sidebarLogout',
+    'sidebarLogoutConfirm', 'sidebarSectionGeneral', 'sidebarSectionAppearance', 'sidebarSectionSoundcloud', 'sidebarSectionHome', 'sidebarSectionIsland', 'sidebarSectionWave',
+    'sidebarSectionJam', 'sidebarSectionOptimize', 'sidebarSectionDiscord', 'sidebarSectionAccount', 'sidebarSectionBackup', 'sidebarSectionProxy', 'sidebarSectionAdvanced',
+] as const;
+function sidebarTexts(): Record<string, string> {
+    return { lang: appLanguage(), ...Object.fromEntries(SIDEBAR_TEXT_KEYS.map((key) => [key, translationService.translate(key)])) };
+}
+/** Что подсвечено в панели и какие крошки в шапке: по адресу сайта и открытым поверх него настройкам или итогам */
+function chromeView(): SidebarView {
+    const site = contentView && !webContentsGone(contentView) ? contentView.webContents : null;
+    return buildChromeView({
+        url: site?.getURL() ?? '',
+        title: site?.getTitle() ?? '',
+        panel: settingsManager?.getView() ? 'settings' : historyManager?.isOpen() ? 'history' : 'none',
+        section: settingsManager?.currentSection() ?? '',
+        homeFocus,
+    }, (key: SidebarLabel) => translationService.translate(key));
+}
+function sidebarState(): Record<string, unknown> {
+    const width = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getContentBounds().width : SIDEBAR.autoCollapseBelow;
+    return {
+        // Временно раскрытая панель выглядит развёрнутой, хотя страница под ней не сдвинута
+        collapsed: sidebarCollapsed(width, sidebarPreferCollapsed()) && !sidebarPeek,
+        forced: width < SIDEBAR.autoCollapseBelow,
+        active: chromeView().active,
+        jamLive: sidebarFlags.jamLive,
+        unread: sidebarFlags.unread,
+        recap: sidebarFlags.recap,
+        profile: sidebarFlags.profile,
+    };
+}
+function pushSidebar(extra: Record<string, unknown> = {}): void {
+    if (sidebarView && !webContentsGone(sidebarView)) sidebarView.webContents.send('sidebar-state', { ...sidebarState(), ...extra });
+}
+/** Перерисовать подсветку панели и крошки шапки: сменилась страница, открылись настройки или итоги, язык */
+function refreshChrome(): void {
+    pushSidebar();
+    if (headerView && !webContentsGone(headerView)) headerView.webContents.send('header-crumbs', chromeView().crumbs);
+}
+function endPeek(): void {
+    if (!sidebarPeek) return;
+    sidebarPeek = false;
+    adjustContentViews();
+    pushSidebar();
+}
+/** Панель раскрыта: сохранённый выбор переключается; в узком окне раскрыть насовсем нельзя, поэтому панель ложится поверх страницы */
+function toggleSidebar(): void {
+    if (!mainWindow || mainWindow.isDestroyed() || !sidebarView) return;
+    const forced = mainWindow.getContentBounds().width < SIDEBAR.autoCollapseBelow;
+    if (forced) {
+        if (sidebarPeek) endPeek();
+        else expandSidebar('');
+        return;
+    }
+    sidebarPeek = false;
+    store.set('sidebarCollapsed', !sidebarPreferCollapsed());
+    adjustContentViews();
+    pushSidebar();
+}
+function expandSidebar(open: string): void {
+    if (!mainWindow || mainWindow.isDestroyed() || !sidebarView) return;
+    const forced = mainWindow.getContentBounds().width < SIDEBAR.autoCollapseBelow;
+    if (forced) {
+        sidebarPeek = true;
+        // Страницы, открытые позже панели (настройки, итоги), лежат выше неё: панель поднимается над ними
+        try { mainWindow.setTopBrowserView(sidebarView); } catch (error) { console.warn('Панель не поднята над страницей:', error); }
+        sidebarView.webContents.focus();
+    } else store.set('sidebarCollapsed', false);
+    adjustContentViews();
+    pushSidebar(open ? { open } : {});
+}
+/** Настройки и итоги закрываются, прежде чем пункт панели откроет страницу сайта */
+function closeOverlays(): void {
+    historyManager?.hide();
+    settingsManager?.close();
+}
+function openQueue(): void {
+    closeOverlays();
+    if (contentView && !webContentsGone(contentView)) void contentView.webContents.executeJavaScript('window.__scQueue?.()').catch(console.error);
+}
+// Джем открывает ту же панель, что кнопка «С другом» в плеере сайта; кнопка переключает её
+function openJam(): void {
+    closeOverlays();
+    if (contentView && !webContentsGone(contentView)) void contentView.webContents.executeJavaScript("document.querySelector('[data-sc2-jam=\"button\"]')?.click()").catch(console.error);
+}
+// Блок волны встаёт на главной не сразу: ждём его до десяти секунд
+function scrollToWave(): void {
+    if (!contentView || webContentsGone(contentView)) return;
+    const script = "(async()=>{for(let i=0;i<40;i++){const n=document.getElementById('sc-wave');if(n){n.scrollIntoView({block:'start',behavior:'smooth'});return true}await new Promise((r)=>setTimeout(r,250))}return false})()";
+    void contentView.webContents.executeJavaScript(script).catch(() => undefined);
+}
+function runSidebarAction(id: string): void {
+    endPeek();
+    if (id.startsWith('settings:')) {
+        const section = id.slice('settings:'.length);
+        if (!isSettingsSection(section)) return;
+        historyManager?.hide();
+        settingsManager.open(section);
+        return;
+    }
+    if (isSiteRoute(id)) {
+        closeOverlays();
+        if (id === 'wave' || id === 'home') homeFocus = id;
+        navigateSite('https://soundcloud.com' + SITE_ROUTES[id]);
+        if (id === 'wave') scrollToWave();
+        refreshChrome();
+        return;
+    }
+    switch (id) {
+        case 'appearance':
+            historyManager?.hide();
+            settingsManager.open('appearance');
+            return;
+        case 'recap':
+            toggleHistory();
+            return;
+        case 'queue':
+            openQueue();
+            return;
+        case 'jam':
+            openJam();
+            return;
+        case 'profile':
+            closeOverlays();
+            navigateSite('https://soundcloud.com/' + (sidebarFlags.profile?.permalink || 'you'));
+            return;
+    }
+}
+// «Волна» в общем поле шапки: главная, дождаться блока волны и запустить разбор запроса. Если страница перезагрузилась на
+// полпути, запрос ждёт и запускается после загрузки
+let pendingVibe = '';
+let vibeRunning = false;
+function flushVibe(): void {
+    if (!pendingVibe || vibeRunning || !contentView || webContentsGone(contentView)) return;
+    const text = pendingVibe;
+    vibeRunning = true;
+    const script = '(async()=>{for(let i=0;i<80;i++){const n=document.getElementById("sc-wave");if(n&&window.__scVibeRun){n.scrollIntoView({block:"start",behavior:"smooth"});return window.__scVibeRun(' + JSON.stringify(text) + ')===true}await new Promise((r)=>setTimeout(r,500))}return "timeout"})()';
+    contentView.webContents.executeJavaScript(script).then((done) => {
+        if (pendingVibe === text && done === true) pendingVibe = '';
+        if (done === 'timeout') {
+            pendingVibe = '';
+            queueToastNotification(translationService.translate('vibeUnavailable'));
+        }
+    }).catch((error: unknown) => console.warn('Волна по описанию не запущена:', error)).finally(() => { vibeRunning = false; });
+}
+function runVibe(text: string): void {
+    homeFocus = 'wave';
+    pendingVibe = text;
+    navigateSite('https://soundcloud.com/discover');
+    flushVibe();
+    refreshChrome();
+}
+// Общее поле шапки: «Поиск» открывает страницу поиска (вставленная ссылка на SoundCloud открывается сразу), «Волна» настраивает волну
+function runHeaderSearch(text: string, mode: 'search' | 'wave'): void {
+    closeOverlays();
+    if (mode === 'wave') {
+        runVibe(text);
+    } else {
+        navigateSite(pastedLink(text) ?? 'https://soundcloud.com/search?q=' + encodeURIComponent(text));
+        if (contentView && !webContentsGone(contentView)) contentView.webContents.focus();
+    }
+}
+// Ctrl+K отовсюду: фокус в поле шапки
+function focusHeaderSearch(): void {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen() || !headerView || webContentsGone(headerView)) return;
+    endPeek();
+    headerView.webContents.focus();
+    headerView.webContents.send('focus-search');
+}
+// Ник, аватарка и непрочитанное берутся со страницы сайта: у скрытой шапки сайта они остаются в разметке
+const PROFILE_PROBE = `(async () => {
+    let me = null;
+    try { me = window.__scPeople ? (await Promise.race([window.__scPeople([]), new Promise((r) => setTimeout(() => r(null), 6000))]))?.me ?? null : null; } catch { me = null; }
+    if (me && me.username) return { name: me.username, permalink: me.permalink || '', avatar: me.avatar || '' };
+    const link = document.querySelector('.header__userNavUsernameButton, [data-menu-name="profile"]');
+    let permalink = '';
+    try { permalink = link && link.href ? new URL(link.href).pathname.split('/').filter(Boolean)[0] || '' : ''; } catch { permalink = ''; }
+    if (!permalink) return null;
+    const node = document.querySelector('.header__userNav [style*="background-image"], .header__userNavAvatar [style*="background-image"]');
+    const found = node ? /url\\(["']?([^"')]+)/.exec(node.getAttribute('style') || '') : null;
+    return { name: permalink, permalink, avatar: found ? found[1] : '' };
+})()`;
+const UNREAD_PROBE = `(() => {
+    const nodes = document.querySelectorAll('.header [class*="otification"], .header a[href="/notifications"]');
+    for (const node of nodes) {
+        const badge = node.matches('[class*="adge"],[class*="ount"],[class*="nread"]') ? node : node.querySelector('[class*="adge"],[class*="ount"],[class*="nread"]');
+        const text = badge ? (badge.textContent || '').trim() : '';
+        if (text && text !== '0') return true;
+        if (badge && !text && badge.getBoundingClientRect && badge.className && /nread|adge/.test(String(badge.className)) && !/hidden|empty/.test(String(badge.className))) return true;
+    }
+    return false;
+})()`;
+function probeSite(withProfile: boolean): void {
+    if (!contentView || webContentsGone(contentView) || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized()) return;
+    const page = contentView.webContents;
+    void page.executeJavaScript(UNREAD_PROBE).then((value) => {
+        const unread = value === true;
+        if (unread !== sidebarFlags.unread) {
+            sidebarFlags.unread = unread;
+            pushSidebar();
+        }
+    }).catch(() => undefined);
+    if (!withProfile) return;
+    void withTimeout(page.executeJavaScript(PROFILE_PROBE) as Promise<unknown>, 8000, 'профиль для панели').then((value) => {
+        const next = cleanProfile(value);
+        if (!next || (sidebarFlags.profile?.name === next.name && sidebarFlags.profile.avatar === next.avatar && sidebarFlags.profile.permalink === next.permalink)) return;
+        sidebarFlags.profile = next;
+        pushSidebar();
+    }).catch(() => undefined);
+}
+/** Профиль со страницы: имя, ссылка на страницу и аватарка по https; всё прочее отбрасывается */
+function cleanProfile(value: unknown): { name: string; avatar: string; permalink: string } | null {
+    if (!value || typeof value !== 'object') return null;
+    const { name, permalink, avatar } = value as Record<string, unknown>;
+    if (typeof name !== 'string' || !name.trim()) return null;
+    return {
+        name: name.replace(/\p{Cc}/gu, '').trim().slice(0, 100),
+        permalink: typeof permalink === 'string' && /^[a-z0-9_-]{1,100}$/i.test(permalink) ? permalink : '',
+        avatar: typeof avatar === 'string' && /^https:\/\/[^\s"')]{1,500}$/.test(avatar) ? avatar : '',
+    };
+}
+
 function showMainWindow(): void {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     revealWindow(mainWindow, pagePainted);
@@ -450,10 +680,7 @@ function islandSettings() {
 /** F1 открыт на разделе острова, или открыть его там */
 function openIslandSettings(): void {
     showMainWindow();
-    if (!settingsManager) return;
-    const view = settingsManager.getView();
-    if (view && !webContentsGone(view)) view.webContents.send('settings-section', 'island');
-    else settingsManager.toggle('island');
+    settingsManager?.open('island');
 }
 // Текст играющего трека для карточки волны (2.7.1) и острова: LRCLIB, запасной Genius. Наружу уходят название, артист и
 // длительность; ответы помнятся до перезапуска (общий кэш: остров не ходит в сеть за тем, что уже нашла волна)
@@ -588,7 +815,7 @@ function setupTray() {
             command: (name) => void playbackController?.execute(name).catch(console.error),
             open: (section) => {
                 showMainWindow();
-                if (section && settingsManager) settingsManager.toggle(section === 'appearance' ? 'appearance' : 'general');
+                if (section && settingsManager) settingsManager.open(section === 'appearance' ? 'appearance' : 'general');
             },
             setIncognito: (value) => setDiscordIncognito(value, false),
             quit: () => app.quit(),
@@ -605,7 +832,7 @@ function setupTray() {
 }
 
 function headerTexts(): Record<string, string> {
-    const keys = ['headerBack', 'headerForward', 'headerRefresh', 'headerStop', 'headerTitleBar', 'headerMinimize', 'headerMaximize', 'headerRestore', 'headerClose', 'headerHistory', 'headerHistoryRecap', 'headerQueue', 'headerLikes', 'headerSettings', 'headerAppearance'] as const;
+    const keys = ['headerBack', 'headerForward', 'headerRefresh', 'headerStop', 'headerTitleBar', 'headerMinimize', 'headerMaximize', 'headerRestore', 'headerClose', 'headerSearchPlaceholder', 'headerSearchLabel', 'headerModeSearch', 'headerModeWave', 'headerModeHint', 'headerCrumbs'] as const;
     return Object.fromEntries(keys.map((key) => [key, translationService.translate(key)]));
 }
 
@@ -616,6 +843,8 @@ function applyAppLanguage(): void {
         if (process.platform !== 'win32') tray.setContextMenu(trayMenu);
     }
     if (headerView && !webContentsGone(headerView)) headerView.webContents.send('header-texts', headerTexts());
+    if (sidebarView && !webContentsGone(sidebarView)) sidebarView.webContents.send('sidebar-texts', sidebarTexts());
+    refreshChrome();
     historyManager?.setLanguage(appLanguage());
     if (mainWindow && !mainWindow.isDestroyed()) thumbarService?.restore(mainWindow);
     presenceService?.refresh();
@@ -648,7 +877,7 @@ function buildTrayMenu(): Menu {
             label: en ? 'Appearance' : 'Оформление',
             click: () => {
                 showMainWindow();
-                settingsManager?.toggle('appearance');
+                settingsManager?.open('appearance');
             },
         },
         {
@@ -828,17 +1057,27 @@ function adjustContentViews() {
     // Свёрнутое окно отдаёт нулевой размер: виды остаются, где были, и встают на место при разворачивании
     if (mainWindow.isMinimized()) return;
     const layout = windowLayout();
+    // Временно раскрытая панель ложится поверх страницы, не сдвигая её
+    sidebarView?.setBounds(sidebarPeek ? { ...layout.sidebar, width: Math.max(layout.sidebar.width, SIDEBAR.expanded) } : layout.sidebar);
     headerView.setBounds(layout.header);
     contentView.setBounds(layout.page);
     settingsManager?.relayout();
     historyManager?.relayout();
     updateScreen?.layout();
+    // Окно перешло порог ширины или панель сменила режим: она перерисовывается
+    const rail = layout.sidebar.width > 0 && layout.sidebar.width <= SIDEBAR.collapsed;
+    if (rail !== sidebarWasRail) {
+        sidebarWasRail = rail;
+        pushSidebar();
+    }
 }
-// Места видов окна по его размеру. Полноэкранный режим «Для роликов» прячет шапку: страница на всё окно
+// Места видов окна по его размеру. Полноэкранный режим «Для роликов» прячет шапку и панель: страница на всё окно
 function windowLayout(): ReturnType<typeof contentLayout> {
     const full = mainWindow.isFullScreen();
-    return contentLayout(mainWindow.getContentBounds(), full ? 0 : HEADER_HEIGHT, 0);
+    const bounds = mainWindow.getContentBounds();
+    return contentLayout(bounds, full ? 0 : HEADER_HEIGHT, sidebarWidthFor(bounds.width, sidebarPreferCollapsed(), full));
 }
+const sidebarPreferCollapsed = (): boolean => store.get('sidebarCollapsed', false) === true;
 // Смена состояния окна (развернуть, восстановить, полный экран): на Windows событие resize при этом приходит не всегда
 // или с прошлым размером. Виды и слои поверх страницы (настройки, история, заставка) пересчитываются сразу и ещё раз
 // после того, как система закончила анимацию
@@ -862,7 +1101,10 @@ function setupWindowControls() {
         header: () => headerView?.webContents ?? null,
         navigateBack,
         headerTexts,
-        showAppearanceMenu,
+        search: runHeaderSearch,
+        releaseFocus: () => {
+            if (contentView && !webContentsGone(contentView)) contentView.webContents.focus();
+        },
     });
 
     const sendMaximizedState = (): void => {
@@ -898,6 +1140,15 @@ function setupWindowControls() {
 
 let headerView: BrowserView | null;
 let contentView: BrowserView;
+// Левая панель (src/sidebar): навигация, окна клиента, профиль. Состояние, которого нет в хранилище, живёт здесь
+let sidebarView: BrowserView | null = null;
+let sidebarWasRail = false;
+/** Панель раскрыта поверх страницы: окно уже порога, а подпункты и меню нужны. Кончается, когда фокус уходит из панели */
+let sidebarPeek = false;
+/** Что подсвечено на главной: блок волны или просто главная; сбрасывается, когда человек уходит с этой страницы */
+let homeFocus: HomeFocus = 'wave';
+/** Джем идёт, есть непрочитанные уведомления, ник и аватарка: страница сайта и клиент комнаты сообщают, панель показывает */
+const sidebarFlags: { jamLive: boolean; unread: boolean; recap: boolean; profile: { name: string; avatar: string; permalink: string } | null } = { jamLive: false, unread: false, recap: false, profile: null };
 // Запись ролика (2.11.0): захват кадра страницы выдаётся один раз после нашего же clip:record-arm, сайту он недоступен
 const clipGrant = new ClipGrant();
 
@@ -957,6 +1208,62 @@ function handleUpdateStatus(status: UpdateStatus): void {
         installing,
     });
     if (installing && !updateService?.installNow()) closeUpdateScreen();
+}
+
+// Ссылку из встроенных страниц новой вёрстки сайт иногда открывает полной загрузкой (window.location): музыка обрывается,
+// волна сбрасывается. Такой переход ведёт роутер сайта; если сайт тут же снова просит полную загрузку того же адреса, она проходит
+let softNavigation: { url: string; at: number } | null = null;
+function openInSite(url: string, pagePath: string): void {
+    const contents = contentView.webContents;
+    const fullLoad = (): void => {
+        if (!contents.isDestroyed()) contents.loadURL(url).catch((error: unknown) => console.warn('Страница сайта не открыта:', error));
+    };
+    // Зависшая страница не ответит никогда: без предела клик по ссылке ничего бы не делал
+    withTimeout(contents.executeJavaScript('window.__scNavigate ? window.__scNavigate(' + JSON.stringify(pagePath) + ') : false') as Promise<unknown>, 3000, 'переход внутри сайта')
+        .then((done) => { if (done !== true) fullLoad(); })
+        .catch((error: unknown) => {
+            console.warn('Переход внутри сайта не удался:', error);
+            fullLoad();
+        });
+}
+// Короткую ссылку on.soundcloud.com (мобильное «Поделиться», вставка в поиск) раскрывает клиент: страница не может,
+// ответ on.soundcloud.com без разрешения CORS. Дальше переход, как у обычной ссылки
+function openShortLink(url: string): void {
+    const contents = contentView.webContents;
+    void expandShortLink(url).then((target) => {
+        if (contents.isDestroyed()) return;
+        if (!target) {
+            queueToastNotification(translationService.translate('shortLinkFailed'));
+            return;
+        }
+        const pagePath = sitePagePath(target, contents.getURL());
+        if (pagePath) openInSite(target, pagePath);
+        else if (contents.getURL().split(/[?#]/)[0] !== target) contents.loadURL(target).catch((error: unknown) => console.warn('Страница сайта не открыта:', error));
+    });
+}
+// Переход на страницу сайта из клиента (панель, поиск): внутри сайта без перезагрузки, чтобы музыка не обрывалась;
+// та же страница не грузится заново
+function navigateSite(url: string): void {
+    if (!contentView || webContentsGone(contentView)) return;
+    const contents = contentView.webContents;
+    if (isShortLink(url)) {
+        openShortLink(url);
+        return;
+    }
+    const current = contents.getURL();
+    const pagePath = sitePagePath(url, current);
+    if (pagePath) {
+        openInSite(url, pagePath);
+        return;
+    }
+    try {
+        const to = new URL(url);
+        const from = new URL(current);
+        if (to.origin === from.origin && to.pathname === from.pathname && to.search === from.search) return;
+    } catch {
+        // адрес не разобрался: пусть грузится как есть
+    }
+    contents.loadURL(url).catch((error: unknown) => console.warn('Страница сайта не открыта:', error));
 }
 
 // Main initialization
@@ -1106,10 +1413,33 @@ async function init() {
     headerView.setBounds(windowLayout().header);
     headerView.webContents.loadFile(path.join(__dirname, 'header', 'header.html'));
     headerView.webContents.on('did-finish-load', () => {
-        if (recapPending) headerView?.webContents.send('history-recap', true);
         winterHeader.reset();
         applyWinterHeader();
+        refreshChrome();
     });
+
+    sidebarView = new BrowserView({
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            webSecurity: true,
+            allowRunningInsecureContent: false,
+            nodeIntegrationInSubFrames: false,
+            nodeIntegrationInWorker: false,
+            preload: path.join(__dirname, 'sidebar', 'sidebarPreload.js'),
+            devTools: devMode,
+            spellcheck: false,
+        },
+    });
+    trustLocalFile(sidebarView.webContents, path.join(__dirname, 'sidebar', 'sidebar.html'));
+    sidebarView.setBackgroundColor('#0b1020');
+    mainWindow.addBrowserView(sidebarView);
+    sidebarView.setBounds(windowLayout().sidebar);
+    sidebarView.webContents.loadFile(path.join(__dirname, 'sidebar', 'sidebar.html')).catch((error: unknown) => console.error('Не удалось открыть левую панель:', error));
+    sidebarView.webContents.on('did-finish-load', () => pushSidebar());
+    // Панель, раскрытая поверх страницы, складывается, когда фокус ушёл из неё
+    sidebarView.webContents.on('blur', endPeek);
 
     // get selected account and define partition
     const currentAccountId = store.get('currentAccountId', 'default');
@@ -1164,37 +1494,6 @@ async function init() {
             void startBrowserLogin();
         },
     });
-    // Ссылку из встроенных страниц новой вёрстки сайт иногда открывает полной загрузкой (window.location): музыка обрывается,
-    // волна сбрасывается. Такой переход ведёт роутер сайта; если сайт тут же снова просит полную загрузку того же адреса, она проходит
-    let softNavigation: { url: string; at: number } | null = null;
-    const openInSite = (url: string, pagePath: string): void => {
-        const contents = contentView.webContents;
-        const fullLoad = (): void => {
-            if (!contents.isDestroyed()) contents.loadURL(url).catch((error: unknown) => console.warn('Страница сайта не открыта:', error));
-        };
-        // Зависшая страница не ответит никогда: без предела клик по ссылке ничего бы не делал
-        withTimeout(contents.executeJavaScript('window.__scNavigate ? window.__scNavigate(' + JSON.stringify(pagePath) + ') : false') as Promise<unknown>, 3000, 'переход внутри сайта')
-            .then((done) => { if (done !== true) fullLoad(); })
-            .catch((error: unknown) => {
-                console.warn('Переход внутри сайта не удался:', error);
-                fullLoad();
-            });
-    };
-    // Короткую ссылку on.soundcloud.com (мобильное «Поделиться», вставка в поиск) раскрывает клиент: страница не может,
-    // ответ on.soundcloud.com без разрешения CORS. Дальше переход, как у обычной ссылки
-    const openShortLink = (url: string): void => {
-        const contents = contentView.webContents;
-        void expandShortLink(url).then((target) => {
-            if (contents.isDestroyed()) return;
-            if (!target) {
-                queueToastNotification(translationService.translate('shortLinkFailed'));
-                return;
-            }
-            const pagePath = sitePagePath(target, contents.getURL());
-            if (pagePath) openInSite(target, pagePath);
-            else if (contents.getURL().split(/[?#]/)[0] !== target) contents.loadURL(target).catch((error: unknown) => console.warn('Страница сайта не открыта:', error));
-        });
-    };
     contentView.webContents.on('will-navigate', (event, url) => {
         if (isShortLink(url)) {
             event.preventDefault();
@@ -1229,6 +1528,7 @@ async function init() {
         gpuRuntime,
         () => windowLayout().page,
     );
+    settingsManager.onChange = refreshChrome;
     proxyService = new ProxyService(contentView.webContents, store, queueToastNotification, (key) => translationService.translate(key));
     adblockService = new AdblockService(contentView.webContents.session, path.join(app.getPath('userData'), 'adblock-engine.bin'));
     presenceService = new PresenceService(store, translationService);
@@ -1285,6 +1585,7 @@ async function init() {
     shortcutService = new ShortcutService(mainWindow);
     shortcutService.attachToWebContents(contentView.webContents);
     shortcutService.attachToWebContents(headerView.webContents);
+    if (sidebarView) shortcutService.attachToWebContents(sidebarView.webContents);
     playbackController = new PlaybackController(contentView.webContents);
     registerPageIpc(ipcMain, {
         trustedSite: isTrustedSoundCloudSender,
@@ -1401,6 +1702,14 @@ async function init() {
         identity: { load: () => store.get('jamClientId', ''), save: (cid) => store.set('jamClientId', cid) },
     }, (event) => {
         if (contentView && !webContentsGone(contentView)) contentView.webContents.send('jam:event', event);
+        // Метка LIVE у «Джема» в левой панели горит, пока комната открыта
+        if (event.type === 'status') {
+            const live = event.status !== 'idle';
+            if (live !== sidebarFlags.jamLive) {
+                sidebarFlags.jamLive = live;
+                pushSidebar();
+            }
+        }
     });
     // Закрытие приложения не выход из комнаты: запись остаётся, при запуске клиент вернётся
     app.once('before-quit', () => { try { jamClient.suspend(); } catch (error) { console.warn('Выход: комната не приостановлена', error); } });
@@ -1558,6 +1867,7 @@ async function init() {
         },
         onState: (open) => {
             if (headerView && !webContentsGone(headerView)) headerView.webContents.send('history-state', open);
+            refreshChrome();
         },
         restoreFocus: () => {
             if (!webContentsGone(contentView)) contentView.webContents.focus();
@@ -1569,12 +1879,15 @@ async function init() {
         },
         setRecapSeen: (key) => store.set('recapSeen', key),
         onRecap: (pending) => {
-            recapPending = pending;
-            if (headerView && !webContentsGone(headerView)) headerView.webContents.send('history-recap', pending);
+            sidebarFlags.recap = pending;
+            pushSidebar();
         },
     });
     clearInterval(recapTimer);
     recapTimer = setInterval(() => void historyManager?.checkRecap(), 30 * 60 * 1000);
+    clearInterval(chromeTimer);
+    chromeTimer = setInterval(() => probeSite(false), 30000);
+    chromeTimer.unref();
     if (platform() === 'win32') {
         thumbarService = new ThumbarService(translationService, RESOURCES_PATH, playbackController, (fields) => diagnostics.record('thumbar.set', fields));
         mainWindow.on('show', () => {
@@ -1588,9 +1901,6 @@ async function init() {
     registerSettingsIpc(ipcMain, {
         trustedLocal: isTrustedLocalSender,
         settings: () => settingsManager,
-        history: () => historyManager,
-        page: () => contentView.webContents,
-        toggleHistory,
         openExternal: (url) => shell.openExternal(url),
         saveDialog: (options) => dialog.showSaveDialog(mainWindow, options),
         downloadsFolder: () => app.getPath('downloads'),
@@ -1599,6 +1909,16 @@ async function init() {
         applySettingChange,
         playback,
         presence: () => presenceService,
+    });
+
+    registerSidebarIpc(ipcMain, {
+        trustedLocal: isTrustedLocalSender,
+        action: runSidebarAction,
+        toggle: toggleSidebar,
+        expand: expandSidebar,
+        peekEnd: endPeek,
+        state: sidebarState,
+        texts: sidebarTexts,
     });
 
     setupWindowControls();
@@ -1653,14 +1973,22 @@ async function init() {
         }
     }
 
-    // Listen for navigation events to update button states
-    contentView.webContents.on('did-navigate', () => {
+    // Страница сменилась: кнопки «Назад» и «Вперёд», подсветка панели и крошки шапки
+    const onNavigated = (_event: unknown, url: string): void => {
         updateNavigationState();
-    });
-
-    contentView.webContents.on('did-navigate-in-page', () => {
-        updateNavigationState();
-    });
+        try {
+            const path = new URL(url).pathname.replace(/\/+$/, '') || '/';
+            if (path !== '/' && path !== '/discover') homeFocus = 'wave';
+        } catch {
+            homeFocus = 'wave';
+        }
+        refreshChrome();
+        flushVibe();
+        setTimeout(() => probeSite(false), 3000);
+    };
+    contentView.webContents.on('did-navigate', onNavigated);
+    contentView.webContents.on('did-navigate-in-page', onNavigated);
+    contentView.webContents.on('page-title-updated', () => refreshChrome());
     // Полный экран из режима «Для роликов» (requestFullscreen страницы): шапка прячется, страница на весь экран
     contentView.webContents.on('enter-html-full-screen', relayoutWindow);
     contentView.webContents.on('leave-html-full-screen', relayoutWindow);
@@ -1739,11 +2067,10 @@ async function init() {
         // Update navigation state after page load
         updateNavigationState();
 
-        // Initialize navigation controls visibility
-        const navigationEnabled = store.get('navigationControlsEnabled', false);
-        if (headerView && headerView.webContents) {
-            headerView.webContents.send('navigation-controls-toggle', navigationEnabled);
-        }
+        // Ник, аватарка и непрочитанное берутся со страницы: сайт знает их не сразу после загрузки
+        refreshChrome();
+        flushVibe();
+        for (const delay of [2500, 12000, 40000]) setTimeout(() => probeSite(!sidebarFlags.profile), delay);
 
         // Reinitialize after page load/refresh
         await reinitializeAfterPageLoad();
@@ -1839,10 +2166,6 @@ async function init() {
             webhookService.setWebhookUrl(data.value);
         } else if (key === 'webhookTriggerPercentage') {
             webhookService.setTriggerPercentage(data.value);
-        } else if (key === 'navigationControlsEnabled') {
-            if (headerView && headerView.webContents) {
-                headerView.webContents.send('navigation-controls-toggle', data.value);
-            }
         } else if (key === 'hidePromotions' || key === 'hideEventsNearYou' || key === 'hideArtistUpsells' || key === 'hideHeaderExtras' || isHomeBlockKey(key)) {
             applyThemeToContent();
         } else if (key === 'fullShuffle') {
@@ -1943,29 +2266,13 @@ function applyEffectsMode(): void {
         void contentView.webContents.executeJavaScript(pageMotionScript(reduceMotionNow())).catch(console.error);
     }
 }
-// Один путь смены режима для меню палитры в шапке и для меню кнопки эффектов в плеере страницы
+// Смена режима эффектов из кнопки эффектов в плеере страницы
 function setEffectsMode(mode: EffectsMode): void {
     if (currentEffectsMode() === mode) return;
     store.set('effectsMode', mode);
     applyEffectsMode();
     const settings = settingsManager?.getView()?.webContents;
     if (settings && !settings.isDestroyed()) settings.send('effects-mode-changed', mode);
-}
-// Меню режимов под кнопкой палитры в шапке: родное, поэтому закрывается кликом вне и Esc и управляется стрелками
-function showAppearanceMenu(anchor: { x: number; y: number }): void {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const current = currentEffectsMode();
-    const label = (key: 'effectsFull' | 'effectsLight' | 'effectsSolid' | 'effectsOff' | 'effectsMore') => translationService.translate(key);
-    const choose = (mode: EffectsMode) => () => setEffectsMode(mode);
-    const item = (mode: 'full' | 'light' | 'solid' | 'off', key: 'effectsFull' | 'effectsLight' | 'effectsSolid' | 'effectsOff'): Electron.MenuItemConstructorOptions => ({ label: label(key), type: 'radio', checked: current === mode, click: choose(mode) });
-    Menu.buildFromTemplate([
-        item('full', 'effectsFull'),
-        item('light', 'effectsLight'),
-        item('solid', 'effectsSolid'),
-        item('off', 'effectsOff'),
-        { type: 'separator' },
-        { label: label('effectsMore'), click: () => settingsManager?.toggle('appearance') },
-    ]).popup({ window: mainWindow, x: Math.round(anchor.x), y: Math.round(anchor.y) });
 }
 function applyThemeToContent() {
     if (!contentView || webContentsGone(contentView)) return;
@@ -1997,6 +2304,7 @@ function initializeShortcuts() {
     if (!mainWindow || !contentView || !settingsManager) return;
 
     shortcutService.register('openSettings', 'F1', 'Open Settings', () => settingsManager.toggle());
+    shortcutService.register('focusSearch', 'CommandOrControl+K', 'Focus search', focusHeaderSearch);
     shortcutService.register('openHistory', 'CommandOrControl+H', 'Listening History', () => toggleHistory());
     // Как окно инкогнито в Chrome
     shortcutService.register('discordIncognito', 'CommandOrControl+Shift+N', 'Discord Incognito', () =>
@@ -2086,6 +2394,7 @@ app.on('before-quit', (event) => {
     try {
         radarScheduler?.stop();
         clearInterval(recapTimer);
+        clearInterval(chromeTimer);
         clearTimeout(autoBackupTimer);
     } catch (error) {
         console.warn('Выход: таймеры не остановлены', error);

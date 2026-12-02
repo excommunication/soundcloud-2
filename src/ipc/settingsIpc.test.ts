@@ -7,9 +7,7 @@ import { registerSettingsIpc, type SettingsIpcDeps } from './settingsIpc';
 function setup(savePath = '') {
     const ipc = new FakeIpc();
     const own = fakeEvent();
-    const settings = { toggle: vi.fn(), getView: vi.fn(() => null) };
-    const history = { hide: vi.fn() };
-    const page = { isDestroyed: () => false, executeJavaScript: vi.fn(async () => null) };
+    const settings = { toggle: vi.fn(), open: vi.fn() };
     const playback: PlaybackState = {
         info: { title: 'Песня', author: 'Автор', artwork: '', elapsed: '', duration: '', isPlaying: true, isLiked: false, url: '', artistUrl: '' },
         playedThisRun: true, updates: 0, changes: 0, lastUpdateAt: 0, lastProgressAt: 0,
@@ -17,9 +15,6 @@ function setup(savePath = '') {
     const deps: SettingsIpcDeps = {
         trustedLocal: trusting(own),
         settings: () => settings as unknown as ReturnType<SettingsIpcDeps['settings']>,
-        history: () => history,
-        page: () => page,
-        toggleHistory: vi.fn(),
         openExternal: vi.fn(async () => {}),
         saveDialog: vi.fn(async () => (savePath ? { canceled: false, filePath: savePath } : { canceled: true, filePath: '' })),
         downloadsFolder: () => '/downloads',
@@ -30,18 +25,18 @@ function setup(savePath = '') {
         presence: () => ({ preview: () => ({ details: 'карточка' }) }) as unknown as Pick<PresenceService, 'preview'>,
     };
     registerSettingsIpc(ipc, deps);
-    return { ipc, own, settings, history, page, deps };
+    return { ipc, own, settings, deps };
 }
 
 describe('обработчики настроек', () => {
     it('чужой отправитель: переключатели молчат, запросы отклонены, настройка не меняется', async () => {
-        const { ipc, settings, history, page, deps } = setup();
+        const { ipc, settings, deps } = setup();
         const stranger = fakeEvent();
-        for (const channel of ['toggle-settings', 'toggle-queue', 'toggle-history']) await ipc.send(channel, stranger);
+        for (const channel of ['toggle-settings', 'open-settings']) await ipc.send(channel, stranger, 'wave');
         await ipc.send('setting-changed', stranger, { key: 'fullShuffle', value: false });
         for (const channel of ['open-external-url', 'export-diagnostics', 'get-current-track', 'get-translations'])
             await expect(ipc.invoke(channel, stranger, 'https://soundcloud.com')).rejects.toThrow('Недопустимый отправитель IPC');
-        expect([settings.toggle, history.hide, page.executeJavaScript, deps.toggleHistory, deps.applySettingChange, deps.openExternal].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
+        expect([settings.toggle, settings.open, deps.applySettingChange, deps.openExternal].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
     });
     it('смена настройки проходит только с верным ключом и типом значения', async () => {
         const { ipc, own, deps } = setup();
@@ -60,13 +55,20 @@ describe('обработчики настроек', () => {
         await ipc.invoke('open-external-url', own, '  https://github.com/owner/repo  ');
         expect(deps.openExternal).toHaveBeenCalledWith('https://github.com/owner/repo');
     });
-    it('очередь закрывает историю и F1, выгрузка журнала пишет в выбранный файл', async () => {
-        const { ipc, own, settings, history, page, deps } = setup('/downloads/journal.log');
-        settings.getView.mockReturnValue({} as never);
-        await ipc.send('toggle-queue', own);
-        expect(history.hide).toHaveBeenCalledOnce();
-        expect(settings.toggle).toHaveBeenCalledOnce();
-        expect(page.executeJavaScript).toHaveBeenCalledWith('window.__scQueue?.()');
+    it('раздел настроек открывается только из известных, F1 без раздела переключает', async () => {
+        const { ipc, own, settings } = setup();
+        await ipc.send('open-settings', own, 'нет такого');
+        await ipc.send('open-settings', own, 42);
+        expect(settings.open).not.toHaveBeenCalled();
+        await ipc.send('open-settings', own, 'wave');
+        expect(settings.open).toHaveBeenCalledWith('wave');
+        await ipc.send('toggle-settings', own);
+        expect(settings.toggle).toHaveBeenLastCalledWith('');
+        await ipc.send('toggle-settings', own, 'appearance');
+        expect(settings.toggle).toHaveBeenLastCalledWith('appearance');
+    });
+    it('выгрузка журнала пишет в выбранный файл', async () => {
+        const { ipc, own, deps } = setup('/downloads/journal.log');
         await expect(ipc.invoke('export-diagnostics', own)).resolves.toBe(true);
         expect(deps.diagnostics.exportTo).toHaveBeenCalledWith('/downloads/journal.log');
         const canceled = setup();

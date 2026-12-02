@@ -12,12 +12,14 @@ import { normalizeAppearance } from '../services/aurora';
 import { WINTER_KEY, winterEnabled } from '../services/wave/winter';
 import { ISLAND_KEY, normalizeIsland } from '../island/islandSettings';
 import type { Box } from '../services/windowBounds';
+import { isSettingsSection } from '../sidebar/sidebarModel';
 
 type PageBox = Box & { x: number; y: number };
 
 const defaults: Record<string, string | number | boolean> = {
     minimizeToTray: false,
     navigationControlsEnabled: false,
+    sidebarCollapsed: false,
     trackParserEnabled: true,
     hidePromotions: true,
     hideEventsNearYou: true,
@@ -61,8 +63,12 @@ const defaults: Record<string, string | number | boolean> = {
 export class SettingsManager {
     private view: WebContentsView | null = null;
     private disposed = false;
-    /** Раздел, который показать при открытии: «Оформление» из шапки и трея */
+    /** Раздел, который показать при открытии: «Оформление» из панели и трея */
     private section = '';
+    /** Раздел, который сейчас на экране; пусто, пока настройки закрыты */
+    private shown = '';
+    /** Настройки открылись, закрылись или сменили раздел: панель и шапка перерисовывают крошки и подсветку */
+    public onChange: (() => void) | null = null;
     /** Чего страница не нашла у поменявшегося сайта; null, пока всё на месте */
     private siteState: SiteState | null = null;
     private resize = (): void => this.updateBounds();
@@ -123,18 +129,40 @@ export class SettingsManager {
             this.view !== null && event.sender === this.view.webContents && event.senderFrame === event.sender.mainFrame
         );
     }
+    /** Раздел на экране: «general» по умолчанию; пусто, если настройки закрыты */
+    public currentSection(): string {
+        return this.view ? this.shown || 'general' : '';
+    }
+    /** Открыть на разделе или перейти на него; уже открытый раздел остаётся как есть, настройки не закрываются */
+    public open(section = 'general'): void {
+        const target = isSettingsSection(section) ? section : 'general';
+        if (this.disposed) return;
+        if (this.view) {
+            if (target === (this.shown || 'general')) return;
+            this.shown = target;
+            if (!webContentsGone(this.view)) this.view.webContents.send('settings-section', target);
+            this.onChange?.();
+            return;
+        }
+        this.toggle(target);
+    }
+    /** Закрыть, если открыты */
+    public close(): void {
+        if (this.view) this.teardownView();
+    }
     /** section: открыть сразу на разделе; уже открытая панель с разделом переключается на него, а не закрывается */
     public toggle(section = ''): void {
         if (this.disposed) return;
         if (this.view) {
             if (section && !webContentsGone(this.view)) {
-                this.view.webContents.send('settings-section', section);
+                this.open(section);
                 return;
             }
             this.teardownView();
             return;
         }
         this.section = section;
+        this.shown = section || 'general';
         this.beforeOpen();
         this.view = new WebContentsView({
             webPreferences: {
@@ -156,10 +184,12 @@ export class SettingsManager {
         void this.view.webContents
             .loadFile(join(__dirname, 'settings.html'))
             .catch((error: unknown) => console.error('Не удалось открыть настройки:', error));
+        this.onChange?.();
     }
     private teardownView(): void {
         const view = this.view;
         this.view = null;
+        this.shown = '';
         if (!view) return;
         if (!this.parentWindow.isDestroyed()) this.parentWindow.contentView.removeChildView(view);
         if (!webContentsGone(view)) {
@@ -168,6 +198,7 @@ export class SettingsManager {
             });
             view.webContents.close();
         }
+        if (!this.disposed) this.onChange?.();
     }
     // Настройки это страница справа от панели и под шапкой: накрывают её целиком, панель и шапка остаются видны
     private updateBounds(): void {

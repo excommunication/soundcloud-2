@@ -1,21 +1,18 @@
-// Настройки и переключатели: F1, очередь, история, внешние ссылки, выгрузка журнала, смена настройки,
+// Настройки: F1, раздел страницы настроек, внешние ссылки, выгрузка журнала, смена настройки,
 // трек для предпросмотра карточки и переводы F1
 import path from 'path';
 import type { DiagnosticJournal } from '../services/diagnosticJournal';
 import type { PresenceService } from '../services/presenceService';
 import type { TranslationKeys } from '../services/translationService';
-import type { HistoryManager } from '../history/historyManager';
 import type { SettingsManager } from '../settings/settingsManager';
 import { validateSettingChange, type SettingChange } from '../settings/validateSetting';
 import type { PlaybackState } from './pageIpc';
-import type { IpcRegistry, SenderCheck, SitePage } from './ipcTypes';
+import type { IpcRegistry, SenderCheck } from './ipcTypes';
+import { isSettingsSection } from '../sidebar/sidebarModel';
 
 export interface SettingsIpcDeps {
     trustedLocal: SenderCheck;
-    settings(): Pick<SettingsManager, 'toggle' | 'getView'>;
-    history(): Pick<HistoryManager, 'hide'> | null;
-    page(): SitePage;
-    toggleHistory(): void;
+    settings(): Pick<SettingsManager, 'toggle' | 'open'>;
     openExternal(url: string): Promise<void>;
     saveDialog(options: Electron.SaveDialogOptions): Promise<Electron.SaveDialogReturnValue>;
     downloadsFolder(): string;
@@ -31,27 +28,12 @@ export function registerSettingsIpc(ipc: IpcRegistry, deps: SettingsIpcDeps): vo
     // Add settings toggle handler
     ipc.on('toggle-settings', (event, section: unknown) => {
         if (!isTrustedLocalSender(event)) return;
-        deps.settings().toggle(typeof section === 'string' && /^[a-z]{1,20}$/.test(section) ? section : '');
+        deps.settings().toggle(isSettingsSection(section) ? section : '');
     });
-    ipc.removeAllListeners('toggle-history');
-    ipc.removeAllListeners('toggle-queue');
-    ipc.on('toggle-queue', (event) => {
-        if (!isTrustedLocalSender(event)) return;
-        deps.history()?.hide();
-        const settingsManager = deps.settings();
-        if (settingsManager.getView()) settingsManager.toggle();
-        void deps.page().executeJavaScript('window.__scQueue?.()').catch(console.error);
-    });
-    ipc.removeAllListeners('open-likes');
-    ipc.on('open-likes', (event) => {
-        if (!isTrustedLocalSender(event)) return;
-        deps.history()?.hide();
-        const settingsManager = deps.settings();
-        if (settingsManager.getView()) settingsManager.toggle();
-        void deps.page().executeJavaScript("location.pathname !== '/you/likes' && location.assign('https://soundcloud.com/you/likes')").catch(console.error);
-    });
-    ipc.on('toggle-history', (event) => {
-        if (isTrustedLocalSender(event)) deps.toggleHistory();
+    // Открыть на разделе или перейти на него: уже открытые настройки не закрываются, тот же раздел остаётся как есть
+    ipc.on('open-settings', (event, section: unknown) => {
+        if (!isTrustedLocalSender(event) || !isSettingsSection(section)) return;
+        deps.settings().open(section);
     });
 
     ipc.handle('open-external-url', async (_event, url: unknown) => {
