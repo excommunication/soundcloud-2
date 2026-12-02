@@ -19,7 +19,7 @@ async function open(state: Record<string, unknown> = {}) {
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const invoke = vi.fn(async (channel: string): Promise<unknown> => {
         if (channel === 'get-sidebar-state') return { collapsed: false, forced: false, active: [], jamLive: false, unread: false, profile: null, ...state };
-        if (channel === 'get-sidebar-texts') return { lang: 'ru', sidebarExpand: 'Развернуть панель', sidebarCollapse: 'Свернуть панель', sidebarLikes: 'Лайки' };
+        if (channel === 'get-sidebar-texts') return { lang: 'ru', sidebarExpand: 'Развернуть панель', sidebarCollapse: 'Свернуть панель', sidebarLikes: 'Лайки', sidebarSignIn: 'Войти' };
         if (channel === 'get-accounts') return { accounts: [{ id: 'default', name: 'Основной' }, { id: 'acc_1', name: 'второй' }], currentAccountId: 'default' };
         throw new Error(channel);
     });
@@ -132,4 +132,16 @@ it('меню профиля: профиль, аккаунты с переклю�
     q('#me').click();
     document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(q('#profileMenu').hidden).toBe(true);
+});
+
+it('не вошёл: вместо профиля «Войти», клик просит вход и не открывает меню', async () => {
+    const { send, push } = await open({ signedOut: true });
+    expect(q('#userName').textContent).toBe('Войти');
+    q('#me').click();
+    expect(send).toHaveBeenLastCalledWith('sidebar-action', 'signin');
+    expect(q('#profileMenu').hidden).toBe(true);
+    push({ signedOut: false, profile: { name: 'excommunication', avatar: '', permalink: 'excommunication' } });
+    expect(q('#userName').textContent).toBe('excommunication');
+    q('#me').click();
+    expect(q('#profileMenu').hidden).toBe(false);
 });

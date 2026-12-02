@@ -168,5 +168,6 @@
     "headerModeHint": "Tab switches the mode, Ctrl+K jumps to the field",
     "headerCrumbs": "Where you are",
     "vibeUnavailable": "Wave is unavailable: turn on “My Wave” on the home page in settings",
-    "sidebarRecapReady": "Recaps: weekly recap is ready"
+    "sidebarRecapReady": "Recaps: weekly recap is ready",
+    "sidebarSignIn": "Sign in"
 }

@@ -168,5 +168,6 @@
     "headerModeHint": "Tab переключает режим, Ctrl+K переходит в поле",
     "headerCrumbs": "Где ты сейчас",
     "vibeUnavailable": "Волна недоступна: включи «Моя волна» на главной в настройках",
-    "sidebarRecapReady": "Итоги: сводка недели готова"
+    "sidebarRecapReady": "Итоги: сводка недели готова",
+    "sidebarSignIn": "Войти"
 }

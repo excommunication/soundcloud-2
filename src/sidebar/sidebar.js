@@ -4,7 +4,7 @@ const api = window.sidebarAPI;
 const send = (channel, ...args) => api.send(channel, ...args);
 
 let texts = {};
-let state = { collapsed: false, forced: false, active: [], jamLive: false, unread: false, recap: false, profile: null };
+let state = { collapsed: false, forced: false, active: [], jamLive: false, unread: false, recap: false, signedOut: false, profile: null };
 let accounts = null;
 let confirmLogout = false;
 const GROUPS_KEY = 'sidebarGroups';
@@ -56,7 +56,11 @@ function render() {
     for (const wrap of $$('.grp')) {
         const has = $$('[data-id].on', wrap).length > 0;
         wrap.classList.toggle('has-active', has);
-        if (has && openActive && !state.collapsed && !groups[wrap.dataset.group]) setGroup(wrap.dataset.group, true);
+        if (has && openActive && !state.collapsed && !groups[wrap.dataset.group]) {
+            // Раскрывается группа с подсвеченным подпунктом; остальные складываются, чтобы список не уходил в прокрутку
+            for (const other of Object.keys(groups)) groups[other] = other === wrap.dataset.group;
+            saveGroups();
+        }
     }
     openActive = false;
     for (const group of Object.keys(groups)) setGroup(group, groups[group] === true);
@@ -80,7 +84,12 @@ function render() {
     bell.setAttribute('aria-label', state.unread && texts.sidebarNotificationsNew ? texts.sidebarNotificationsNew : texts.sidebarNotifications || 'Уведомления');
     if (state.collapsed) bell.title = bell.getAttribute('aria-label');
     const profile = state.profile;
-    $('#userName').textContent = profile?.name || 'SoundCloud';
+    // Не вошёл: вместо профиля приглашение войти, меню профиля не нужно
+    const signedOut = state.signedOut === true && !profile;
+    $('#userName').textContent = signedOut ? texts.sidebarSignIn || 'Войти' : profile?.name || 'SoundCloud';
+    $('#me').setAttribute('aria-haspopup', signedOut ? 'false' : 'menu');
+    $('#me').classList.toggle('signedout', signedOut);
+    if (signedOut) closeMenu();
     const avatar = $('#avatar');
     avatar.style.backgroundImage = profile?.avatar && /^https:\/\//.test(profile.avatar) ? `url("${profile.avatar.replace(/"/g, '%22')}")` : '';
     if (state.collapsed) closeMenu();
@@ -207,6 +216,10 @@ document.body.addEventListener('click', (event) => {
         return;
     }
     if (target.closest('#me')) {
+        if (state.signedOut === true && !state.profile) {
+            send('sidebar-action', 'signin');
+            return;
+        }
         // В узкой полоске меню не поместится: панель сначала раскрывается, меню открывается следом
         if (state.collapsed) {
             send('sidebar-expand', 'profile');

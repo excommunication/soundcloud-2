@@ -82,7 +82,14 @@ body {
     white-space: nowrap;
     font-size: 14px;
     font-weight: 700;
+    container-type: inline-size;
     -webkit-app-region: no-drag;
+}
+/* В узкой шапке остаётся только последняя часть крошек */
+@container (max-width: 170px) {
+    .crumbs span {
+        display: none;
+    }
 }
 .crumbs span {
     flex: none;

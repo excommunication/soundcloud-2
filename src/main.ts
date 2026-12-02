@@ -214,6 +214,8 @@ let historyManager: HistoryManager | null = null;
 let recapTimer: ReturnType<typeof setInterval> | undefined;
 // Непрочитанные уведомления сайта для точки в левой панели
 let chromeTimer: ReturnType<typeof setInterval> | undefined;
+// Сколько раз подряд страница не назвала профиль: две попытки без ответа значит «не вошёл»
+let profileMisses = 0;
 let listeningLibrary: LibraryService | null = null;
 let radarScheduler: RadarScheduler | null = null;
 let presenceService: PresenceService;
@@ -443,7 +445,7 @@ function closeQueueDialog(): void {
 const SIDEBAR_TEXT_KEYS = [
     'sidebarNav', 'sidebarCollapse', 'sidebarExpand', 'sidebarWave', 'sidebarHome', 'sidebarFeed', 'sidebarLibrary', 'sidebarLikes', 'sidebarSets', 'sidebarAlbums',
     'sidebarFollowing', 'sidebarSiteHistory', 'sidebarQueue', 'sidebarJam', 'sidebarLive', 'sidebarRecap', 'sidebarRecapReady', 'sidebarAppearance', 'sidebarSettings', 'sidebarNotifications',
-    'sidebarNotificationsNew', 'sidebarMessages', 'sidebarProfile', 'sidebarProfileMenu', 'sidebarSwitchAccount', 'sidebarAddAccount', 'sidebarAccountsHint', 'sidebarLogout',
+    'sidebarNotificationsNew', 'sidebarMessages', 'sidebarProfile', 'sidebarSignIn', 'sidebarProfileMenu', 'sidebarSwitchAccount', 'sidebarAddAccount', 'sidebarAccountsHint', 'sidebarLogout',
     'sidebarLogoutConfirm', 'sidebarSectionGeneral', 'sidebarSectionAppearance', 'sidebarSectionSoundcloud', 'sidebarSectionHome', 'sidebarSectionIsland', 'sidebarSectionWave',
     'sidebarSectionJam', 'sidebarSectionOptimize', 'sidebarSectionDiscord', 'sidebarSectionAccount', 'sidebarSectionBackup', 'sidebarSectionProxy', 'sidebarSectionAdvanced',
 ] as const;
@@ -471,6 +473,7 @@ function sidebarState(): Record<string, unknown> {
         jamLive: sidebarFlags.jamLive,
         unread: sidebarFlags.unread,
         recap: sidebarFlags.recap,
+        signedOut: sidebarFlags.signedOut,
         profile: sidebarFlags.profile,
     };
 }
@@ -519,14 +522,20 @@ function closeOverlays(): void {
     historyManager?.hide();
     settingsManager?.close();
 }
+// Фокус возвращается сайту: клавиши плеера работают сразу после клика по панели
+function focusSite(): void {
+    if (contentView && !webContentsGone(contentView)) contentView.webContents.focus();
+}
 function openQueue(): void {
     closeOverlays();
     if (contentView && !webContentsGone(contentView)) void contentView.webContents.executeJavaScript('window.__scQueue?.()').catch(console.error);
+    focusSite();
 }
 // Джем открывает ту же панель, что кнопка «С другом» в плеере сайта; кнопка переключает её
 function openJam(): void {
     closeOverlays();
     if (contentView && !webContentsGone(contentView)) void contentView.webContents.executeJavaScript("document.querySelector('[data-sc2-jam=\"button\"]')?.click()").catch(console.error);
+    focusSite();
 }
 // Блок волны встаёт на главной не сразу: ждём его до десяти секунд
 function scrollToWave(): void {
@@ -548,6 +557,7 @@ function runSidebarAction(id: string): void {
         if (id === 'wave' || id === 'home') homeFocus = id;
         navigateSite('https://soundcloud.com' + SITE_ROUTES[id]);
         if (id === 'wave') scrollToWave();
+        focusSite();
         refreshChrome();
         return;
     }
@@ -568,8 +578,21 @@ function runSidebarAction(id: string): void {
         case 'profile':
             closeOverlays();
             navigateSite('https://soundcloud.com/' + (sidebarFlags.profile?.permalink || 'you'));
+            focusSite();
+            return;
+        case 'signin':
+            signIn();
             return;
     }
+}
+// Кнопка входа сайта скрыта вместе с его шапкой: нажимается из скрытого узла, а если её нет, вход через обычный браузер
+function signIn(): void {
+    closeOverlays();
+    if (!contentView || webContentsGone(contentView)) return;
+    const script = "(() => { const b = document.querySelector('.header__signIn, .header__loginMenu a, .header .loginButton, .header [class*=\"ignIn\"]'); if (!b) return false; b.click(); return true })()";
+    void contentView.webContents.executeJavaScript(script).then((clicked) => {
+        if (clicked !== true) void startBrowserLogin();
+    }).catch(() => void startBrowserLogin());
 }
 // «Волна» в общем поле шапки: главная, дождаться блока волны и запустить разбор запроса. Если страница перезагрузилась на
 // полпути, запрос ждёт и запускается после загрузки
@@ -648,7 +671,21 @@ function probeSite(withProfile: boolean): void {
     if (!withProfile) return;
     void withTimeout(page.executeJavaScript(PROFILE_PROBE) as Promise<unknown>, 8000, 'профиль для панели').then((value) => {
         const next = cleanProfile(value);
-        if (!next || (sidebarFlags.profile?.name === next.name && sidebarFlags.profile.avatar === next.avatar && sidebarFlags.profile.permalink === next.permalink)) return;
+        // Профиля нет и со второй попытки: человек не вошёл, вместо карточки профиля панель зовёт войти
+        if (!next) {
+            profileMisses++;
+            if (profileMisses >= 2 && !sidebarFlags.signedOut) {
+                sidebarFlags.signedOut = true;
+                pushSidebar();
+            }
+            return;
+        }
+        profileMisses = 0;
+        if (sidebarFlags.signedOut) {
+            sidebarFlags.signedOut = false;
+            pushSidebar();
+        }
+        if ((sidebarFlags.profile?.name === next.name && sidebarFlags.profile.avatar === next.avatar && sidebarFlags.profile.permalink === next.permalink)) return;
         sidebarFlags.profile = next;
         pushSidebar();
     }).catch(() => undefined);
@@ -1148,7 +1185,7 @@ let sidebarPeek = false;
 /** Что подсвечено на главной: блок волны или просто главная; сбрасывается, когда человек уходит с этой страницы */
 let homeFocus: HomeFocus = 'wave';
 /** Джем идёт, есть непрочитанные уведомления, ник и аватарка: страница сайта и клиент комнаты сообщают, панель показывает */
-const sidebarFlags: { jamLive: boolean; unread: boolean; recap: boolean; profile: { name: string; avatar: string; permalink: string } | null } = { jamLive: false, unread: false, recap: false, profile: null };
+const sidebarFlags: { jamLive: boolean; unread: boolean; recap: boolean; signedOut: boolean; profile: { name: string; avatar: string; permalink: string } | null } = { jamLive: false, unread: false, recap: false, signedOut: false, profile: null };
 // Запись ролика (2.11.0): захват кадра страницы выдаётся один раз после нашего же clip:record-arm, сайту он недоступен
 const clipGrant = new ClipGrant();
 

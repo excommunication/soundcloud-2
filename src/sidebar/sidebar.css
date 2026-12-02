@@ -128,7 +128,6 @@ body.platform-darwin .top {
     overflow-x: hidden;
     display: flex;
     flex-direction: column;
-    gap: 2px;
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
 }
@@ -136,7 +135,6 @@ body.platform-darwin .top {
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 2px;
     padding-top: 8px;
 }
 .it {
@@ -306,6 +304,9 @@ body.platform-darwin .top {
     margin-top: 2px;
     color: var(--mut);
     font-size: 11px;
+}
+.me.signedout .who small {
+    display: none;
 }
 .menu {
     position: absolute;

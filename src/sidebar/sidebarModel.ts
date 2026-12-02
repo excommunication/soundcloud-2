@@ -30,7 +30,7 @@ export type SiteRoute = keyof typeof SITE_ROUTES;
 export const isSiteRoute = (value: unknown): value is SiteRoute => typeof value === 'string' && Object.prototype.hasOwnProperty.call(SITE_ROUTES, value);
 
 /** Остальные пункты, которые панель просит у main: окна и действия клиента */
-export const APP_ACTIONS = ['queue', 'jam', 'recap', 'appearance', 'profile'] as const;
+export const APP_ACTIONS = ['queue', 'jam', 'recap', 'appearance', 'profile', 'signin'] as const;
 export type AppAction = (typeof APP_ACTIONS)[number];
 export const isAppAction = (value: unknown): value is AppAction => typeof value === 'string' && (APP_ACTIONS as readonly string[]).includes(value);
 

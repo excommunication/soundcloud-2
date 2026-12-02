@@ -57,6 +57,7 @@ describe('названия страниц и списки', () => {
         expect(isSiteRoute('likes')).toBe(true);
         expect(isSiteRoute('toString')).toBe(false);
         expect(isAppAction('queue')).toBe(true);
+        expect(isAppAction('signin')).toBe(true);
         expect(isAppAction('wave')).toBe(false);
     });
 });
