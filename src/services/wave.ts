@@ -172,6 +172,8 @@ export interface WaveWindow extends Window {
     __scWaveNoRussian?: (value: unknown) => void;
     /** Перечитать, подключена ли модель для «Волны по описанию» */
     __scVibeStatus?: () => void;
+    /** Запрос из общего поля шапки: волна настраивается по описанию; true, если запрос принят */
+    __scVibeRun?: (text: unknown) => boolean;
     __scAudioTap?: () => { context: AudioContext; gain: GainNode } | null;
     __scEnvelope?: () => { id: number; raw: number[] | null; position: number; duration: number; playing: boolean } | null;
     __scQueue?: () => void;
@@ -1025,21 +1027,24 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         artistAccounts,
         topTracks: (id) => waveSources.topTracks(id),
         noRussian: () => noRussian,
-        setNoRussian: (value) => {
-            applyNoRussian(value);
-            void host.soundcloudAPI?.waveOptions?.set('waveNoRussian', value)?.catch((error: unknown) => console.warn('Волна: «Без русского» не сохранено', error));
-        },
         showToast,
         el,
         trackRow,
         nowPlaying: () => (active ? player?.getCurrentSound()?.id ?? 0 : 0),
         resetWave: () => clearSeed(),
     });
+    // «Без RU» в ряду управления волны: меняет и запоминает выбор, дальше всё как при смене из F1
+    function toggleNoRussian(): void {
+        const value = !noRussian;
+        applyNoRussian(value);
+        void host.soundcloudAPI?.waveOptions?.set('waveNoRussian', value)?.catch((error: unknown) => console.warn('Волна: «Без русского» не сохранено', error));
+    }
     // «Без русского» сменился: подборка и очередь впереди чистятся так же, как после «Не нравится»
     function applyNoRussian(value: boolean): void {
         if (noRussian === value) return;
         noRussian = value;
         vibeSection.refresh();
+        // Кнопка «Без RU» в ряду волны перерисовывается вместе с блоком
         if (value) purgeExcluded();
         else render();
     }
@@ -4112,6 +4117,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         '#sc-wave .scw-seg button{height:28px;padding:0 14px;border-radius:4px;font-weight:600;color:var(--scw-muted)}',
         '#sc-wave .scw-seg button[aria-checked="true"]{background:var(--scw-btn);color:var(--scw-btn-ink)}',
         '#sc-wave .scw-genre{height:32px;padding:0 10px 0 12px;border-radius:6px;background:var(--scw-surface);display:flex;align-items:center;gap:8px;font-weight:600;max-width:220px}',
+        '#sc-wave .scw-noru{padding:0 12px}',
         '.scw-genre span.scw-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.scw-genre svg{width:14px;height:14px;fill:currentColor;flex:none}',
         '#sc-wave .scw-genre.set{background:var(--scw-btn);color:var(--scw-btn-ink)}',
@@ -4634,6 +4640,13 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             option.dataset.mode = value;
             seg.append(option);
         }
+        // «Без RU» стоит в ряду управления рядом с «Похожее / Новое» и жанром: бывший переключатель строки «Настроить волну»
+        const noRuButton = el('button', 'scw-genre scw-noru' + (noRussian ? ' set' : ''));
+        noRuButton.type = 'button';
+        noRuButton.dataset.act = 'no-ru';
+        noRuButton.title = T.noRuHint;
+        noRuButton.setAttribute('aria-pressed', String(noRussian));
+        noRuButton.append(el('span', 'scw-label', T.noRu));
         const shakeButton = button('scw-icon', 'shake', T.shake, 'shake');
         shakeButton.title = T.shake + ', Ctrl+S';
         shakeButton.disabled = state === 'loading' || state === 'unavailable';
@@ -4660,7 +4673,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             chip.title = seed.title;
             chip.append(el('span', 'scw-label', seed.title), button('scw-x', 'clear-seed', T.clearSeed, 'x'));
             if (!seed.mode) controls.append(seg);
-            controls.append(chip, shakeButton, historyButton);
+            controls.append(chip, noRuButton, shakeButton, historyButton);
             head.append(titles, controls);
             return head;
         }
@@ -4679,7 +4692,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             clear.insertAdjacentHTML('beforeend', ICON.x);
             genreButton.append(clear);
         } else genreButton.insertAdjacentHTML('beforeend', ICON.chev);
-        controls.append(seg, genreButton, shakeButton, historyButton);
+        controls.append(seg, genreButton, noRuButton, shakeButton, historyButton);
         head.append(titles, controls);
         return head;
     }
@@ -5772,6 +5785,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             case 'clear-seed':
                 clearSeed();
                 return;
+            case 'no-ru':
+                toggleNoRussian();
+                return;
             case 'fork-close':
                 closeFork();
                 return;
@@ -6365,6 +6381,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         document.getElementById('sc-vibe-style')?.remove();
         delete host.__scWaveNoRussian;
         delete host.__scVibeStatus;
+        delete host.__scVibeRun;
         delete host.__scAudioTap;
         delete host.__scEnvelope;
         quietSection.dispose();
@@ -6377,6 +6394,12 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         if (typeof value === 'boolean') applyNoRussian(value);
     };
     host.__scVibeStatus = () => vibeSection.recheck();
+    // Общее поле шапки в режиме «Волна»: разбор запроса и настройка волны без строки на странице
+    host.__scVibeRun = (text: unknown) => {
+        if (typeof text !== 'string' || !text.trim()) return false;
+        void vibeSection.run(text);
+        return true;
+    };
     // Переливы под бит: звуковая цепочка сайта для анализатора и форма волны играющего трека с позицией,
     // если анализатор слышит тишину (зашифрованный поток Web Audio не отдаёт)
     host.__scAudioTap = () => quietSection.siteAudio();

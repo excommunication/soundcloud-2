@@ -5097,3 +5097,77 @@ it('«Не нравится» не записался в main: играющий 
     await vi.advanceTimersByTimeAsync(100);
     expect(site.player.getCurrentSound()!.id).not.toBe(first);
 });
+
+it('«Без RU» стоит в ряду управления волны рядом с жанром, строки ввода «Настроить волну» на странице нет', async () => {
+    fakeSite(relatedTracks, siteExtra);
+    fakeExclusions();
+    const waveOptions = { set: vi.fn(async () => true) };
+    Object.assign((window as unknown as { soundcloudAPI: object }).soundcloudAPI, { waveOptions });
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    // Длинной строки ввода и её кнопок больше нет, пока запрос не пришёл, узла вообще не видно
+    expect(document.querySelector('#sc-vibe input, #sc-vibe form, .scv-bar')).toBeNull();
+    expect((document.getElementById('sc-vibe') as HTMLElement | null)?.hidden ?? true).toBe(true);
+    const controls = document.querySelector<HTMLElement>('#sc-wave .scw-controls')!;
+    const chip = controls.querySelector<HTMLButtonElement>('.scw-noru')!;
+    expect(chip.textContent).toBe('No RU');
+    expect(chip.getAttribute('aria-pressed')).toBe('false');
+    // Тот же стиль и тот же ряд, что у «Любой жанр»
+    expect(chip.classList.contains('scw-genre')).toBe(true);
+    expect(chip.previousElementSibling?.getAttribute('data-act')).toBe('genre');
+    chip.click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(waveOptions.set).toHaveBeenCalledWith('waveNoRussian', true);
+    const again = document.querySelector<HTMLButtonElement>('#sc-wave .scw-noru')!;
+    expect(again.getAttribute('aria-pressed')).toBe('true');
+    expect(again.classList.contains('set')).toBe(true);
+    // Переключение из F1 перерисовывает ту же кнопку
+    (window as unknown as { __scWaveNoRussian: (value: boolean) => void }).__scWaveNoRussian(false);
+    expect(document.querySelector('#sc-wave .scw-noru')?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('общее поле шапки: __scVibeRun ведёт разбор запроса, ход и итог видны над блоком волны, пустой запрос не принимается', async () => {
+    const phonk = Array.from({ length: 12 }, (_, i): WaveTrack => ({
+        id: 7001 + i, kind: 'track', title: 'Phonk gym ' + i, genre: 'phonk', duration: 200000, user_id: 800 + i, playback_count: 500000, created_at: new Date().toISOString(),
+        user: { id: 800 + i, username: 'Maker ' + i, permalink_url: 'https://soundcloud.com/maker' + i }, permalink_url: 'https://soundcloud.com/maker' + i + '/phonk-gym',
+    }));
+    const site = fakeSite(relatedTracks, (name, path, query) => (name === 'searchCategory' && query.q === 'phonk gym' ? { collection: phonk } : siteExtra(name, path, query)));
+    fakeExclusions();
+    const plan = { title: 'Фонк в зал', queries: ['phonk gym'], tags: [], tracks: [], artists: [], words: ['phonk'], avoid: [], lang: 'any', popularity: 'hits', fresh: false, source: 'local', sources: ['Чарт Deezer'] };
+    const planVibe = vi.fn(async () => ({ plan }));
+    Object.assign((window as unknown as { soundcloudAPI: object }).soundcloudAPI, { vibe: { status: async () => false, plan: planVibe } });
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    const run = (window as unknown as { __scVibeRun: (text: unknown) => boolean }).__scVibeRun;
+    expect(run('   ')).toBe(false);
+    expect(run(42)).toBe(false);
+    expect(planVibe).not.toHaveBeenCalled();
+    expect(run('фонк в зал')).toBe(true);
+    // Ход разбора виден сразу, до ответа
+    const vibe = document.getElementById('sc-vibe') as HTMLElement;
+    expect(vibe.hidden).toBe(false);
+    expect(vibe.nextElementSibling?.id).toBe('sc-wave');
+    expect(vibe.querySelector('.scv-status span.on')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(planVibe).toHaveBeenCalledWith('фонк в зал', expect.objectContaining({ noRussian: false }));
+    // Итог не теряется: карточка «Волна настроена» с названием, числом треков и источником; сама волна идёт от запроса
+    expect(vibe.hidden).toBe(false);
+    expect(vibe.querySelector('.scv-title')?.textContent).toBe('Wave tuned: Фонк в зал');
+    expect(vibe.querySelector('.scv-sub')?.textContent).toContain('from Чарт Deezer');
+    expect(vibe.querySelector('.scv-status')?.hasAttribute('hidden')).toBe(true);
+    expect(site.player.replaceQueue).toHaveBeenCalled();
+    expect(document.querySelector('#sc-wave .scw-controls .scw-genre.set .scw-label')?.textContent).toBe('Фонк в зал');
+});
+
+it('общее поле шапки: ничего не нашлось — понятное сообщение, узел хода снова скрыт', async () => {
+    fakeSite(relatedTracks, siteExtra);
+    fakeExclusions();
+    const plan = { title: 'Тишина', queries: ['zzzz'], tags: [], tracks: [], artists: [], words: ['zzzz'], avoid: [], lang: 'any', popularity: 'hits', fresh: false, source: 'local' };
+    Object.assign((window as unknown as { soundcloudAPI: object }).soundcloudAPI, { vibe: { status: async () => false, plan: vi.fn(async () => ({ plan })) } });
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    expect((window as unknown as { __scVibeRun: (text: unknown) => boolean }).__scVibeRun('zzzz')).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(document.querySelector('.scw-toast')?.textContent).toBe('Nothing fitting found. Try putting it differently');
+    expect((document.getElementById('sc-vibe') as HTMLElement).hidden).toBe(true);
+});
