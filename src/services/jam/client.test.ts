@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JAM_MAX_ATTEMPTS, JamClient, backoffDelay, jamServerBase, type JamSocket, type JamUiEvent } from './client';
+import { JAM_MAX_ATTEMPTS, JAM_SILENCE_MS, JamClient, backoffDelay, jamServerBase, type JamSocket, type JamUiEvent } from './client';
 import { addMember, newState } from './room';
 
 const tail = <T>(list: T[]): T | undefined => list[list.length - 1];
@@ -52,6 +52,18 @@ describe('задержка переподключения', () => {
         expect([0, 1, 2, 3].map((n) => backoffDelay(n, 1))).toEqual([1000, 2000, 4000, 8000]);
         expect(backoffDelay(10, 1)).toBe(30000);
         expect(backoffDelay(0, 0)).toBe(600);
+    });
+});
+
+describe('стабильный cid', () => {
+    it('перезаход в ту же комнату идёт с тем же cid, чтобы сервер вытеснил прежнее соединение', () => {
+        const t = setup();
+        t.client.join(BASE, 'ABC234', 'Me', '');
+        t.client.leave();
+        t.client.join(BASE, 'ABC234', 'Me', '');
+        const cid = (url: string) => new URL(url).searchParams.get('cid');
+        expect(cid(t.sockets[0].url)).toMatch(/^[0-9a-f]{16}$/);
+        expect(cid(t.sockets[1].url)).toBe(cid(t.sockets[0].url));
     });
 });
 
@@ -182,5 +194,49 @@ describe('переподключение', () => {
         stale?.({ code: 1006 });
         expect(t.timers.filter((item) => item.live)).toEqual([]);
         expect(t.client.snapshot()).toEqual([{ type: 'status', status: 'idle' }]);
+    });
+});
+
+describe('мёртвое соединение', () => {
+    const run = (t: ReturnType<typeof setup>, ms: number): void => {
+        // Таймеры по очереди: быстрые пинги, потом редкие по 20 с
+        let spent = 0;
+        while (spent < ms) {
+            const next = t.timers.find((item) => item.live);
+            if (!next) return;
+            t.advance(next.ms);
+            spent += next.ms;
+            t.fire();
+        }
+    };
+    it('сервер молчит дольше предела: сокет закрывается и клиент переподключается с тем же cid, один раз', () => {
+        const t = setup();
+        t.client.join(BASE, 'ABC234', 'Me', '');
+        t.sockets[0].onopen?.({});
+        t.hello(t.sockets[0]);
+        run(t, JAM_SILENCE_MS + 25000);
+        expect(t.sockets[0].closed).toBe(true);
+        expect(t.events.some((event) => event.type === 'status' && event.status === 'reconnecting')).toBe(true);
+        // Переподключение по таймеру отступа
+        expect(t.sockets.length).toBe(2);
+        const cid = (url: string) => new URL(url).searchParams.get('cid');
+        expect(cid(t.sockets[1].url)).toBe(cid(t.sockets[0].url));
+        // Поздний onclose старого сокета не запускает второе переподключение
+        t.sockets[0].onclose?.({ code: 1006 });
+        expect(t.timers.filter((item) => item.live)).toHaveLength(0);
+    });
+    it('pong приходит: соединение живое и не рвётся', () => {
+        const t = setup();
+        t.client.join(BASE, 'ABC234', 'Me', '');
+        const socket = t.sockets[0];
+        socket.onopen?.({});
+        t.hello(socket);
+        for (let i = 0; i < 10; i++) {
+            run(t, 20000);
+            const last = JSON.parse(socket.sent[socket.sent.length - 1]) as { c: number };
+            socket.receive({ t: 'pong', c: last.c, s: last.c });
+        }
+        expect(socket.closed).toBe(false);
+        expect(t.sockets).toHaveLength(1);
     });
 });

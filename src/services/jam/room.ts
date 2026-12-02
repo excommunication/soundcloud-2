@@ -80,6 +80,34 @@ export function pruneMembers(state: JamState, live: ReadonlySet<string>): Outcom
     return { state: current, events, reply: [], kick: [] };
 }
 
+/** Соединения, которые вытесняет новое подключение того же клиента. Стабильный идентификатор — cid; у старых клиентов
+ *  (без cid у одной из сторон) двойником считается соединение участника с тем же именем и аватаркой.
+ *  Токен хозяина хранится только в одной установке: новое подключение с токеном вытесняет все прежние подключения
+ *  с токеном, даже с другим cid (старая запись комнаты без cid получала новый cid при каждом запуске).
+ *  Разные cid при одном имени без токена — это два устройства, оба остаются */
+export function supersededConnections<T extends { id: string; cid?: string; host?: boolean }>(state: JamState, connections: readonly T[], joiner: { cid: string; name: string; avatar: string; host?: boolean }): T[] {
+    return connections.filter((conn) => {
+        if (joiner.host && conn.host) return true;
+        if (conn.cid && joiner.cid) return conn.cid === joiner.cid;
+        const member = memberOf(state, conn.id);
+        return !!member && member.name === joiner.name && (member.avatar ?? '') === (joiner.avatar ?? '');
+    });
+}
+
+/** Соединения, от которых давно ничего не приходило (seen — время последнего сообщения). Без seen (принято до
+ *  обновления сервера) соединение не трогаем */
+export function staleConnections<T extends { seen?: number }>(connections: readonly T[], now: number, silenceMs: number = JAM_LIMITS.silenceMs): T[] {
+    return connections.filter((conn) => typeof conn.seen === 'number' && now - conn.seen > silenceMs);
+}
+
+/** Что сделать перед входом нового подключения: какие сокеты закрыть (двойники того же клиента и молчащие) и состояние
+ *  без участников, у которых не осталось живого сокета. Сервер потом добавляет вошедшего через addMember */
+export function planJoin<T extends { id: string; cid?: string; host?: boolean; seen?: number }>(state: JamState, connections: readonly T[], joiner: { cid: string; name: string; avatar: string; host?: boolean }, now: number): Outcome & { replaced: T[] } {
+    const replaced = new Set<T>([...supersededConnections(state, connections, joiner), ...staleConnections(connections, now)]);
+    const live = new Set(connections.filter((conn) => !replaced.has(conn)).map((conn) => conn.id));
+    return { ...pruneMembers(state, live), replaced: [...replaced] };
+}
+
 function refuse(state: JamState, code: JamErrorCode): Outcome {
     return { state, events: [], reply: [{ t: 'error', code }], kick: [] };
 }

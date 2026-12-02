@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { JAM_LIMITS, type JamClientMsg, type JamMember, type JamState, type JamTrack } from './protocol';
-import { addMember, applyEvent, canAdd, canControl, memberOf, newState, pruneMembers, reduce, removeMember, shouldExpire, type Outcome } from './room';
+import { addMember, applyEvent, canAdd, canControl, memberOf, newState, pruneMembers, reduce, removeMember, shouldExpire, supersededConnections, planJoin, staleConnections, type Outcome } from './room';
 
 const track = (id: number, extra: Partial<JamTrack> = {}): JamTrack => ({ id, url: 'https://soundcloud.com/a/t' + id, title: 'T' + id, artist: 'A', artwork: '', durationMs: 200000, ...extra });
 
@@ -259,5 +259,91 @@ describe('кто добавил и стирание комнаты', () => {
         expect(shouldExpire(0)).toBe(true);
         expect(shouldExpire(1)).toBe(false);
         expect(shouldExpire(5)).toBe(false);
+    });
+});
+
+describe('вытеснение двойников при перезаходе', () => {
+    const joined = (): JamState => {
+        let state = newState('ABC234');
+        for (const [id, name] of [['1', 'shhr'], ['2', 'shhr'], ['3', 'other']] as const) state = addMember(state, { id, name, avatar: 'a' }).state;
+        return state;
+    };
+    it('тот же cid вытесняется, другой cid с тем же именем (второе устройство) остаётся', () => {
+        const conns = [{ id: '1', cid: 'c1' }, { id: '2', cid: 'c2' }, { id: '3', cid: 'c3' }];
+        const out = supersededConnections(joined(), conns, { cid: 'c1', name: 'shhr', avatar: 'a' });
+        expect(out.map((c) => c.id)).toEqual(['1']);
+    });
+    it('старый клиент без cid: двойник находится по имени и аватарке', () => {
+        const conns = [{ id: '1' }, { id: '2', cid: 'c2' }, { id: '3' }];
+        const out = supersededConnections(joined(), conns, { cid: '', name: 'shhr', avatar: 'a' });
+        expect(out.map((c) => c.id)).toEqual(['1', '2']);
+    });
+    it('после вытеснения и prune остаётся один shhr', () => {
+        const state = joined();
+        const gone = supersededConnections(state, [{ id: '1', cid: 'c1' }, { id: '3', cid: 'c3' }], { cid: 'c1', name: 'shhr', avatar: 'a' });
+        const live = new Set(['3']);
+        expect(gone).toHaveLength(1);
+        const pruned = pruneMembers(addMember(removeMember(state, '2').state, { id: '9', name: 'shhr', avatar: 'a' }).state, live);
+        expect(pruned.state.members.map((m) => m.id)).toEqual(['3']);
+    });
+});
+
+describe('перезаходы не множат участника', () => {
+    type Conn = { id: string; cid?: string; host?: boolean; seen?: number };
+    /** Модель сервера: соединения и состояние, вход как в jam-server (planJoin + addMember) */
+    function room() {
+        let state = newState('ABC234');
+        let conns: Conn[] = [];
+        let n = 0;
+        const join = (who: { cid: string; name: string; host?: boolean; avatar?: string }, now = 0, keepOld = true): string => {
+            const id = 'm' + ++n;
+            const plan = planJoin(state, conns, { cid: who.cid, name: who.name, avatar: who.avatar ?? '', host: who.host }, now);
+            conns = conns.filter((conn) => !plan.replaced.includes(conn));
+            const added = addMember(plan.state, { id, name: who.name, avatar: who.avatar ?? '' }, !!who.host);
+            state = added.state;
+            // Прежний сокет полуоткрыт: webSocketClose так и не пришёл, он остаётся в getWebSockets
+            if (!keepOld) conns = [];
+            conns.push({ id, cid: who.cid, host: !!who.host, seen: now });
+            return id;
+        };
+        return { join, state: () => state, conns: () => conns, touch: (id: string, now: number) => { conns = conns.map((c) => (c.id === id ? { ...c, seen: now } : c)); } };
+    }
+    it('хозяин перезаходит 10 раз с тем же cid: в комнате один хозяин', () => {
+        const r = room();
+        for (let i = 0; i < 10; i++) r.join({ cid: 'aaaaaaaaaaaaaaaa', name: 'shhr', host: true }, i * 1000);
+        expect(r.state().members).toHaveLength(1);
+        expect(r.state().members[0].isHost).toBe(true);
+    });
+    it('хозяин с токеном и каждый раз новым cid (старая запись без cid): прежние подключения хозяина вытесняются', () => {
+        const r = room();
+        const friend = r.join({ cid: 'ffffffffffffffff', name: 'friend' });
+        for (let i = 0; i < 10; i++) r.join({ cid: (i + 1).toString(16).repeat(16).slice(0, 16), name: 'shhr', host: true }, 0);
+        expect(r.state().members.map((m) => m.name).sort()).toEqual(['friend', 'shhr']);
+        expect(r.state().members.find((m) => m.id === friend)?.isHost).toBe(false);
+    });
+    it('гость с новым cid: молчащий полуоткрытый сокет убирается по тишине, живой друг остаётся', () => {
+        const r = room();
+        r.join({ cid: 'aaaaaaaaaaaaaaaa', name: 'host', host: true }, 0);
+        r.join({ cid: 'bbbbbbbbbbbbbbbb', name: 'shhr' }, 0);
+        r.touch(r.state().members[0].id, 60000);
+        r.join({ cid: 'cccccccccccccccc', name: 'shhr' }, 70000);
+        expect(r.state().members.map((m) => m.name)).toEqual(['host', 'shhr']);
+    });
+    it('два живых устройства с одним именем остаются оба', () => {
+        const r = room();
+        r.join({ cid: 'aaaaaaaaaaaaaaaa', name: 'shhr' }, 0);
+        r.join({ cid: 'bbbbbbbbbbbbbbbb', name: 'shhr' }, 1000);
+        expect(r.state().members).toHaveLength(2);
+    });
+    it('staleConnections: без отметки не трогает, молчание дольше предела отдаёт', () => {
+        const conns = [{ id: 'a', seen: 0 }, { id: 'b', seen: 50000 }, { id: 'c' }];
+        expect(staleConnections(conns, 70000).map((c) => c.id)).toEqual(['a']);
+        expect(staleConnections(conns, 70000, 10000).map((c) => c.id)).toEqual(['a', 'b']);
+    });
+    it('токен хозяина вытесняет прежнее подключение хозяина и при другом cid', () => {
+        const state = addMember(newState('ABC234'), { id: '1', name: 'shhr', avatar: '' }, true).state;
+        const out = supersededConnections(state, [{ id: '1', cid: 'c1', host: true }], { cid: 'c2', name: 'shhr', avatar: '', host: true });
+        expect(out.map((c) => c.id)).toEqual(['1']);
+        expect(supersededConnections(state, [{ id: '1', cid: 'c1', host: true }], { cid: 'c2', name: 'shhr', avatar: '' })).toEqual([]);
     });
 });

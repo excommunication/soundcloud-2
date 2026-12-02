@@ -60,7 +60,7 @@ const { siteRequires } = siteModules;
 // Чистые функции волны разложены по файлам. Здесь они разбираются в константы по той же причине: installWave зовёт их по голому имени
 const { fillText, reasonText, localDay, countText, formatTime, shapeSamples } = waveTexts;
 const { normalizeTag, tagKeys, tagShares, trackLang, genreKeys, genreEnglish, genreCanon, genrePhrases, genreParts, genreMain, parseGenres, formatGenres, genreKeysFor, trackMatchesGenre, topGenres } = waveGenres;
-const { classifyLink, classifyTag, canonicalUrl, trackPath, artworkUrl, coversOf, playEnd, siteSource, retryDelay } = waveLinks;
+const { classifyLink, classifyTag, canonicalUrl, trackPath, artworkUrl, coversOf, playEnd, siteSource, retryDelay, copyTextFallback } = waveLinks;
 const { trackArtist, rememberRecent, isWaveEligible, freshEnough, acceptCandidate, pickSpaced, spacingKeys, spacingGap, shuffleInPlace, capPerArtist, forgottenPicks, daySample, artistNames, performerNames, sharedPerformer, isNewArtist, spreadBy, balanceShares, lowQuality, qualityScore, consensusScore } = wavePicks;
 const { tasteMaps, tasteSlot, tasteForTime, sourceBias, trackTraits, seriesTrait, tasteScore, tasteOrder, tasteReason, applyTasteReasons, tasteGroups, moodTags, pickFinds } = waveTaste;
 const { moodList, moodDictionary, trackMood, playlistMood, artistMoods, neighborMood, moodScore } = waveMood;
@@ -82,7 +82,7 @@ const { installJam, jamHelpers } = jamSectionModule;
 const { createSeekWatch, restorePosition, seekBackDelta } = seekGuardModule;
 const { qrMatrix, qrSvg } = qrModule;
 const { installSwap, trackAccess } = swapSectionModule;
-const { installFull } = fullSectionModule;
+const { installFull, isBlockedTrack } = fullSectionModule;
 const { installLikes, likeStreak } = likesSectionModule;
 const { installForYou } = forYouSectionModule;
 const { russianTrack, vibeLangOk, vibeScore, vibeRank, vibeExact } = waveVibeModule;
@@ -172,6 +172,8 @@ export interface WaveWindow extends Window {
     __scWaveNoRussian?: (value: unknown) => void;
     /** Перечитать, подключена ли модель для «Волны по описанию» */
     __scVibeStatus?: () => void;
+    /** Запрос из общего поля шапки: волна настраивается по описанию; true, если запрос принят */
+    __scVibeRun?: (text: unknown) => boolean;
     __scAudioTap?: () => { context: AudioContext; gain: GainNode } | null;
     __scEnvelope?: () => { id: number; raw: number[] | null; position: number; duration: number; playing: boolean } | null;
     __scQueue?: () => void;
@@ -499,6 +501,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
     let currentDuration = 0;
     let currentLiked = false;
     let jumped = false;
+    // Место текущего трека в очереди сайта и пришёл ли он сам после конца прошлого: по ним виден отскок назад
+    let currentAt = -1;
+    let currentAuto = false;
     // Что сейчас нарисовано на кнопке блока: играет или пауза
     let shownPlaying = false;
     // В6: трек, обложка и цвет подложки в блоке сейчас; смена трека идёт переходом от них.
@@ -976,6 +981,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         player: () => player,
         disposed: () => disposed,
         resolve: async (query) => (await host.soundcloudAPI?.fullTrack?.(query).catch(() => null)) ?? null,
+        lookup: async (path) => asTrack(await resolveUrl('https://soundcloud.com' + path)),
+        showToast,
     });
     // Дата лайка на странице лайков: раздел в wave/likes.ts
     const likesSection = installLikes({
@@ -1020,21 +1027,24 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         artistAccounts,
         topTracks: (id) => waveSources.topTracks(id),
         noRussian: () => noRussian,
-        setNoRussian: (value) => {
-            applyNoRussian(value);
-            void host.soundcloudAPI?.waveOptions?.set('waveNoRussian', value)?.catch((error: unknown) => console.warn('Волна: «Без русского» не сохранено', error));
-        },
         showToast,
         el,
         trackRow,
         nowPlaying: () => (active ? player?.getCurrentSound()?.id ?? 0 : 0),
         resetWave: () => clearSeed(),
     });
+    // «Без RU» в ряду управления волны: меняет и запоминает выбор, дальше всё как при смене из F1
+    function toggleNoRussian(): void {
+        const value = !noRussian;
+        applyNoRussian(value);
+        void host.soundcloudAPI?.waveOptions?.set('waveNoRussian', value)?.catch((error: unknown) => console.warn('Волна: «Без русского» не сохранено', error));
+    }
     // «Без русского» сменился: подборка и очередь впереди чистятся так же, как после «Не нравится»
     function applyNoRussian(value: boolean): void {
         if (noRussian === value) return;
         noRussian = value;
         vibeSection.refresh();
+        // Кнопка «Без RU» в ряду волны перерисовывается вместе с блоком
         if (value) purgeExcluded();
         else render();
     }
@@ -1162,6 +1172,11 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         if (saved.paused || !config.resume) p.pauseCurrent({ userInitiated: true });
         else p.playCurrent({ userInitiated: true });
         state = active ? 'playing' : 'idle';
+        // Сессия записана до отметок или до их загрузки: отмеченное после перезапуска уходит из очереди, как при самой отметке
+        void ensureExclusions().then(() => {
+            const stale = queueView().items.some((item) => ours.has(item) && item.sound && !!known.get(item.sound.id) && isExcluded(known.get(item.sound.id)!.track));
+            if (!disposed && stale) purgeExcluded();
+        });
         render(); return true;
     }
     const queueControls = createPlayback({
@@ -1659,6 +1674,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             if (!entry || typeof entry.id !== 'number' || entry.id <= 0) continue;
             const item: Excluded = { id: entry.id, title: text(entry.title), artist: text(entry.artist), url: text(entry.url) };
             if (typeof entry.until === 'number') item.until = entry.until;
+            if (typeof entry.artistId === 'number' && entry.artistId > 0) item.artistId = entry.artistId;
             map.set(entry.id, item);
         }
     }
@@ -1780,8 +1796,23 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             dislikedCache = { groups: copyGroups, revision: exclusionsRevision, ids: confirmedCopies(excludedTracks.keys(), copyGroups) };
         return dislikedCache.ids;
     };
+    // «Не нравится» держится и за самой песней: перезалив на другом канале с тем же названием и исполнителем (версия по разбору
+    // названия) возвращался бы под другим id. Другие версии (ремикс, slowed) остаются; без разобранной семьи ключ пуст и не действует
+    let dislikedVersionCache: { revision: number; keys: Set<string> } | null = null;
+    const dislikedVersions = (): Set<string> => {
+        if (!dislikedVersionCache || dislikedVersionCache.revision !== exclusionsRevision) {
+            const keys = new Set<string>();
+            for (const entry of excludedTracks.values()) {
+                const key = versionKey({ id: entry.id, title: entry.title, user_id: entry.artistId, user: { id: entry.artistId, username: entry.artist } });
+                if (key) keys.add(key);
+            }
+            dislikedVersionCache = { revision: exclusionsRevision, keys };
+        }
+        return dislikedVersionCache.keys;
+    };
+    const dislikedTrack = (track: WaveTrack): boolean => disliked().has(track.id) || dislikedVersions().has(versionKey(track));
     const isExcluded = (track: WaveTrack): boolean =>
-        disliked().has(track.id) || excludedArtists.has(trackArtist(track)) || marked(laterTracks, track.id) || marked(laterArtists, trackArtist(track)) ||
+        dislikedTrack(track) || excludedArtists.has(trackArtist(track)) || marked(laterTracks, track.id) || marked(laterArtists, trackArtist(track)) ||
         (excludedFamilies.size > 0 && !(excludedFamilies.get(familyKey(track))?.has(versionKey(track)) ?? true)) ||
         (noRussian && seed?.kind !== 'library' && russianTrack(track));
     const liveKeys = (map: Map<number, Excluded>): number[] => [...map.keys()].filter((id) => marked(map, id));
@@ -1791,30 +1822,61 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             id: entry.id, kind: 'track', title: entry.title, genre: entry.genre, tag_list: entry.tags, permalink_url: entry.url,
             user_id: entry.artistId || undefined, user: { id: entry.artistId || undefined, username: entry.artist },
         }));
-    // Исключённое уходит из подборки и из очереди впереди; играющий трек волны сразу сменяется следующим
-    function purgeExcluded(): void {
-        pool = pool.filter((item) => !isExcluded(item.track));
-        ownQueue = ownQueue.filter((item) => !isExcluded(item.track));
-        preview = preview.filter((item) => !isExcluded(item.track));
+    // Исключённое уходит из подборки и из очереди впереди; играющий трек волны сразу сменяется следующим.
+    // marked: что человек отметил только что (трек или артист). Играющий трек по нему сменяется, даже если он не из
+    // подборки: волна от уже игравшего трека, восстановленная сессия, вытесненный из known
+    function purgeExcluded(marked?: (track: WaveTrack) => boolean): void {
+        const drop = (item: WaveCandidate): boolean => isExcluded(item.track);
+        pool = pool.filter((item) => !drop(item));
+        ownQueue = ownQueue.filter((item) => !drop(item));
+        preview = preview.filter((item) => !drop(item));
+        // Резерв настроения и варианты развилки тоже уходят в очередь: отмеченное там не должно вернуться
+        moodReserve = moodReserve.filter((entry) => !drop(entry.candidate));
+        if (fork) {
+            fork.options = fork.options.filter((option) => !drop(option.candidate));
+            if (!fork.options.length) fork = null;
+        }
         const p = player;
         if (active && p) {
-            const { items, index } = queueView();
+            const { items } = queueView();
+            const playing = p.getCurrentQueueItem();
+            const index = playing ? items.indexOf(playing) : -1;
             const bad = (item: SiteQueueItem | undefined): boolean => {
                 const candidate = item && ours.has(item) && item.sound ? known.get(item.sound.id) : undefined;
-                return !!candidate && isExcluded(candidate.track);
+                if (candidate) return isExcluded(candidate.track);
+                // Станция сайта в очереди впереди: поставленное руками остаётся, остальное под запретом уходит
+                return !!item?.sound && !item.explicit && !ours.has(item) && isExcluded(soundTrack(item.sound));
             };
+            const sound = playing?.sound;
+            const playingTrack = sound ? known.get(sound.id)?.track ?? { ...(sound.attributes ?? {}), id: sound.id } : null;
+            const skipNow = index >= 0 && (bad(playing ?? undefined) || (!!marked && !!playingTrack && marked(playingTrack)));
             const kept = items.filter((item, i) => i <= index || !bad(item));
             if (kept.length !== items.length) p.getQueue().reset(kept);
-            if (bad(items[index])) {
-                const next = kept.slice(index + 1).find((item) => ours.has(item));
-                if (next) {
-                    jumped = true;
-                    p.setCurrentItem(next, {});
-                    p.playCurrent({ userInitiated: true });
-                }
-            }
-            void refill();
+            if (skipNow && playing) void skipPast(playing);
+            else void refill();
         }
+        render();
+    }
+    // Играющий трек сменяется следующим в очереди, поставленное руками тоже годится.
+    // Впереди пусто: сначала догрузка, потом переход. Сменили сами за это время: ничего не делаем
+    async function skipPast(from: SiteQueueItem): Promise<void> {
+        const p = player;
+        if (!p) return;
+        const next = (): SiteQueueItem | undefined => {
+            const items = p.getQueue().slice();
+            const at = items.indexOf(from);
+            return at < 0 ? undefined : items.slice(at + 1).find((item) => !!item.sound);
+        };
+        let target = next();
+        if (!target) {
+            await refill();
+            if (p.getCurrentQueueItem() !== from) return;
+            target = next();
+        }
+        if (!target) return;
+        jumped = true;
+        p.setCurrentItem(target, {});
+        p.playCurrent({ userInitiated: true });
         render();
     }
 
@@ -1828,6 +1890,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             liked: p ? (filterMode === 'fresh' ? confirmedCopies(p.liked, copyGroups) : p.liked) : new Set(),
             skipped,
             excludedTracks: new Set([...disliked(), ...liveKeys(laterTracks)]),
+            excludedVersions: dislikedVersions(),
             excludedArtists: new Set([...excludedArtists.keys(), ...liveKeys(laterArtists)]),
             excludedFamilies,
         };
@@ -2591,6 +2654,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const vote = votes.get(candidate.track.id);
             return qualityScore(candidate.track) + (vote ? consensusScore(vote.count, vote.rank, vote.size) : 0);
         };
+        // Отмеченное («Не нравится», скрытый артист), пока шёл сбор, в пул не идёт: чистка пула его ещё не видела
+        for (let i = found.length - 1; i >= 0; i--) if (isExcluded(found[i].track)) found.splice(i, 1);
         // Пресет: в пул идёт подходящее настроению (от 0,5), остальное ждёт в добивке по убыванию оценки
         const matched = mood ? splitByMood(found, observed, observedBy) : found;
         if (mood) lookupPlaylistMoods(found.filter((candidate) => !matched.includes(candidate)));
@@ -2649,6 +2714,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             if (!item) break;
             if (!fromOwn) {
                 pool = pool.filter((entry) => entry !== item);
+                // Страховка от гонок с отметками: найденное с «Не нравится» в очередь не встаёт.
+                // Своя подборка не проверяется: «Все треки артиста» играет и скрытого артиста
+                if (isExcluded(item.track)) continue;
                 pooled.add(item);
                 pickedInGeneration++;
             }
@@ -2709,11 +2777,20 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             libMode: seed?.kind === 'library' ? seed.library?.mode : undefined, ...(mood ? { preset: mood } : {}),
         };
     }
-    function makeItems(list: WaveCandidate[]): SiteQueueItem[] {
+    // staying: элементы, которые останутся в очереди сайта рядом с новыми (по умолчанию вся очередь). Трек, который там
+    // уже стоит, второй раз не ставится: поставленное руками, восстановленное из сессии и замена недоступного трека
+    // (автозамена) не должны повторить уже сыгранное или стоящее впереди
+    function makeItems(list: WaveCandidate[], staying?: SiteQueueItem[]): SiteQueueItem[] {
         const Item = player?.getQueue().model;
         if (!Item || !SoundModel) return [];
         const items: SiteQueueItem[] = [];
+        const present = new Set((staying ?? player?.getQueue().slice() ?? []).map((item) => item.sound?.id));
+        // Последний рубеж: подбор мог начаться до «Не нравится» (фильтр снят раньше), а пул пережить отметку.
+        // Выбранное руками зерно остаётся, остальное отмеченное в очередь не встаёт
+        const chosen = new Set(seed?.tracks.map((track) => track.id) ?? []);
         for (const candidate of list) {
+            if (present.has(candidate.track.id)) continue;
+            if (!chosen.has(candidate.track.id) && dislikedTrack(candidate.track)) continue;
             const sound = new SoundModel(candidate.track, { parse: true });
             if ((sound.isPlayable && !sound.isPlayable()) || sound.isSnippetized?.() || sound.isBlocked?.()) continue;
             const index = itemIndex++;
@@ -2723,6 +2800,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             itemTrace.set(item, queueTrace(++givenInGeneration));
             rememberKnown(candidate.track.id, candidate);
             seedGiven.add(candidate.track.id);
+            present.add(candidate.track.id);
             items.push(item);
         }
         return items;
@@ -2796,7 +2874,10 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         }
         const batch = first ? [first, ...preview.filter((item) => item.track.id !== first.track.id)] : preview;
         preview = [];
-        const items = makeItems(batch);
+        // Очередь заменяется целиком, а при волне от играющего трека остаются он и поставленное руками
+        const current = queueView();
+        const staying = keepCurrent ? current.items.slice(0, current.index + 1).concat(current.items.slice(current.index + 1).filter((item) => item.explicit && !ours.has(item))) : [];
+        const items = makeItems(batch, staying);
         if (!items.length) {
             state = 'empty';
             render();
@@ -2863,11 +2944,20 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         const { items, index } = queueView();
         return items.slice(index + 1).filter((item) => ours.has(item)).length;
     };
-    let refilling = false;
-    async function refill(): Promise<void> {
-        if (!active || refilling || !player) return;
-        if (aheadOfCurrent() > REFILL_AT) return;
-        refilling = true;
+    // Идущая догрузка: второй вызов ждёт её же, а не уходит сразу (переход после «Не нравится» ждёт новые треки)
+    let refilling: Promise<void> | null = null;
+    function refill(): Promise<void> {
+        if (!active || !player) return Promise.resolve();
+        if (refilling) return refilling;
+        if (aheadOfCurrent() > REFILL_AT) return Promise.resolve();
+        const run = refillOnce().finally(() => {
+            if (refilling === run) refilling = null;
+        });
+        refilling = run;
+        return run;
+    }
+    async function refillOnce(): Promise<void> {
+        if (!player) return;
         const own = generation;
         try {
             await ensurePool(BATCH);
@@ -2880,8 +2970,6 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             } else if (exhausted && aheadOfCurrent() === 0 && seed?.kind !== 'artistAll') releaseAutoplay(player);
         } catch (error) {
             console.warn('Волна: догрузка не удалась', error);
-        } finally {
-            refilling = false;
         }
         render();
     }
@@ -2911,7 +2999,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const candidate = item.sound ? known.get(item.sound.id) : undefined;
             if (candidate) recentKeys.push(spacingKeys(candidate.track));
         }
-        const added = makeItems(takeFromPool(back.length + own.length));
+        const added = makeItems(takeFromPool(back.length + own.length), items.slice(0, index + 1).concat(kept));
         p.getQueue().reset(items.slice(0, index + 1).concat(kept, added));
         render();
     }
@@ -3085,15 +3173,15 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             console.warn('Волна: подбор не удался', error);
         }
         if (own !== generation || !active || !ownsQueue()) return;
-        const fresh = makeItems(takeFromPool(BATCH));
+        const { items, index } = queueView();
+        const head = items.slice(0, index + 1);
+        const explicit = items.slice(index + 1).filter((item) => item.explicit && !ours.has(item));
+        const fresh = makeItems(takeFromPool(BATCH), head.concat(explicit));
         if (!fresh.length) {
             state = 'empty';
             render();
             return;
         }
-        const { items, index } = queueView();
-        const head = items.slice(0, index + 1);
-        const explicit = items.slice(index + 1).filter((item) => item.explicit && !ours.has(item));
         p.getQueue().reset(head.concat(explicit, fresh));
         holdAutoplay(p);
         state = 'playing';
@@ -3350,7 +3438,18 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             if (recentInput()) seekWatch.user();
             seekWatch.sample(id, positionOf(sound), p.isPlaying());
         }
+        const playingAt = (): number => {
+            const item = p.getCurrentQueueItem();
+            return item ? p.getQueue().slice().indexOf(item) : -1;
+        };
         if (id !== currentId) {
+            // Отскок (зацикливание на двух треках): после нажатого когда-то «Назад» сайт обходит недоступный трек назад,
+            // а не вперёд. Прошлый трек пришёл сам после конца своего соседа, не зазвучал, и сайт сам вернулся назад:
+            // волна перескакивает недоступный трек вперёд, иначе два трека играют по кругу
+            const at = playingAt();
+            const bounced = !!currentId && !!sound && active && !recentInput() && currentAuto && currentPosition < 1500 && at >= 0 && currentAt > at && !repeatOne() && ownsQueue();
+            const failedAt = currentAt;
+            const ended = !!currentId && currentDuration > 0 && currentPosition >= currentDuration - 15000;
             const previous = known.get(currentId);
             // Клик, которым трек поставили, его пропуском не считается: не загрузился и сайт сам ушёл дальше
             // (зашифрованный трек, сбой сети) сразу после клика, это не пропуск человеком
@@ -3387,8 +3486,15 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             currentSince = Date.now();
             currentPosition = 0;
             currentDuration = durationOf(sound);
+            currentAt = at;
+            currentAuto = ended && !byUser && !recentInput();
             currentLiked = likeButton()?.classList.contains('sc-button-selected') ?? false;
             if (sound) beginPlay(sound, byUser && lastInput.pick);
+            // Трек, который сайт поставил сам (станция автоплея после подборки), волна не выбирала, и мимо её отбора он
+            // проходит целиком. Под «Не нравится» он не играет: сменяется следующим. Выбранный человеком с нуля
+            // (не после трека волны) остаётся: это его решение
+            const arrived = p.getCurrentQueueItem();
+            if (sound && arrived && !arrived.explicit && !ours.has(arrived) && (!byUser || !!previous) && isExcluded(soundTrack(sound))) void skipPast(arrived);
             if (early && skipRun >= 2) pressTrait();
             if (early && skipRun >= 3) {
                 // Три быстрых пропуска подряд: человек ищет другое, развилка вместо пересборки вслепую (П8)
@@ -3405,9 +3511,20 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
                 rebuildAhead();
                 void changeCourse();
             } else if (early || late) rebuildAhead();
+            if (bounced) void escapeBounce(failedAt);
             render();
         } else if (sound) {
-            currentPosition = positionOf(sound);
+            const position = positionOf(sound);
+            // Тот же отскок, если опрос не застал недоступный трек: дослушанный трек сам начался заново без повтора трека
+            const at = playingAt();
+            if (active && !recentInput() && currentDuration > 0 && currentPosition >= currentDuration - 15000 && position < 5000 && !repeatOne() &&
+                at >= 0 && at + 1 < p.getQueue().length && ownsQueue()) {
+                currentPosition = position;
+                void escapeBounce(at + 1);
+                return;
+            }
+            currentAt = at;
+            currentPosition = position;
             if (currentPosition >= 10000) journal(id);
             const liked = likeButton()?.classList.contains('sc-button-selected') ?? false;
             if (liked !== currentLiked) {
@@ -3434,6 +3551,35 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             return;
         }
         void refill();
+    }
+    // Повтор трека включён: кнопкой сайта в баре или состоянием плеера
+    function repeatOne(): boolean {
+        return document.querySelector('.playControls .repeatControl')?.classList.contains('m-one') === true || player?.getState('repeat') === 'one';
+    }
+    // Сайт отскочил назад от недоступного трека (место failed): волна ставит следующий за ним. Впереди пусто: сначала
+    // догрузка. Недоступный трек остаётся позади, «Назад» к нему не мешает
+    async function escapeBounce(failed: number): Promise<void> {
+        const p = player;
+        if (!p) return;
+        const from = p.getCurrentQueueItem();
+        const bad = p.getQueue().slice()[failed];
+        const next = (): SiteQueueItem | undefined => {
+            const items = p.getQueue().slice();
+            const at = bad ? items.indexOf(bad) : -1;
+            return at < 0 ? undefined : items.slice(at + 1).find((item) => !!item.sound);
+        };
+        console.warn('Волна: сайт вернулся назад от недоступного трека, он пропускается', bad?.sound?.id ?? 0);
+        let target = next();
+        if (!target) {
+            await refill();
+            if (p.getCurrentQueueItem() !== from) return;
+            target = next();
+        }
+        if (!target) return;
+        jumped = true;
+        p.setCurrentItem(target, {});
+        p.playCurrent({ userInitiated: true });
+        render();
     }
     // Очередь наша, пока в ней на текущем месте или дальше стоят треки волны; иначе пользователь включил своё
     function ownsQueue(): boolean {
@@ -3841,6 +3987,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const saved = id ? await host.soundcloudAPI?.waveExclusions?.set(id, kind, entry, excluded) : false;
             if (saved !== true) {
                 showToast(T.toastNotSaved);
+                // Отметка не записалась, но играющий трек человек убрал: он сменяется и так
+                const playing = player?.getCurrentQueueItem();
+                if (excluded && active && playing && (kind === 'track' || kind === 'later-track') && playing.sound?.id === entry.id) void skipPast(playing);
                 return;
             }
             const maps: Record<MarkKind, Map<number, Excluded>> = { track: excludedTracks, artist: excludedArtists, 'later-track': laterTracks, 'later-artist': laterArtists, more: moreTracks };
@@ -3885,8 +4034,10 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             };
             // «Не сейчас», «Не нравится» и скрытый аккаунт отменяются из плашки: убранный трек уже не вернётся на место, но снова может попасть в волну
             showToast(toasts[kind][excluded ? 0 : 1], excluded && kind !== 'more' ? () => void setExcluded(kind, target, false) : undefined);
-            if (excluded && kind !== 'more') purgeExcluded();
-            else render();
+            if (excluded && kind !== 'more') {
+                const id = entry.id;
+                purgeExcluded(kind === 'track' || kind === 'later-track' ? (track) => track.id === id : (track) => trackArtist(track) === id);
+            } else render();
         } catch (error) {
             console.warn('Волна: отметка не поставлена', error);
             showToast(T.toastFailed);
@@ -3945,6 +4096,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>',
         // Три точки: меню трека, то же, что по правому клику
         dots: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+        repeat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>',
         heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09A6 6 0 0 1 16.5 3C19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z"/></svg>',
         x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z"/></svg>',
         shake: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg>',
@@ -3972,6 +4124,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         '#sc-wave .scw-seg button{height:28px;padding:0 14px;border-radius:4px;font-weight:600;color:var(--scw-muted)}',
         '#sc-wave .scw-seg button[aria-checked="true"]{background:var(--scw-btn);color:var(--scw-btn-ink)}',
         '#sc-wave .scw-genre{height:32px;padding:0 10px 0 12px;border-radius:6px;background:var(--scw-surface);display:flex;align-items:center;gap:8px;font-weight:600;max-width:220px}',
+        '#sc-wave .scw-noru{padding:0 12px}',
         '.scw-genre span.scw-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.scw-genre svg{width:14px;height:14px;fill:currentColor;flex:none}',
         '#sc-wave .scw-genre.set{background:var(--scw-btn);color:var(--scw-btn-ink)}',
@@ -4494,6 +4647,13 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             option.dataset.mode = value;
             seg.append(option);
         }
+        // «Без RU» стоит в ряду управления рядом с «Похожее / Новое» и жанром: бывший переключатель строки «Настроить волну»
+        const noRuButton = el('button', 'scw-genre scw-noru' + (noRussian ? ' set' : ''));
+        noRuButton.type = 'button';
+        noRuButton.dataset.act = 'no-ru';
+        noRuButton.title = T.noRuHint;
+        noRuButton.setAttribute('aria-pressed', String(noRussian));
+        noRuButton.append(el('span', 'scw-label', T.noRu));
         const shakeButton = button('scw-icon', 'shake', T.shake, 'shake');
         shakeButton.title = T.shake + ', Ctrl+S';
         shakeButton.disabled = state === 'loading' || state === 'unavailable';
@@ -4520,7 +4680,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             chip.title = seed.title;
             chip.append(el('span', 'scw-label', seed.title), button('scw-x', 'clear-seed', T.clearSeed, 'x'));
             if (!seed.mode) controls.append(seg);
-            controls.append(chip, shakeButton, historyButton);
+            controls.append(chip, noRuButton, shakeButton, historyButton);
             head.append(titles, controls);
             return head;
         }
@@ -4539,7 +4699,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             clear.insertAdjacentHTML('beforeend', ICON.x);
             genreButton.append(clear);
         } else genreButton.insertAdjacentHTML('beforeend', ICON.chev);
-        controls.append(seg, genreButton, shakeButton, historyButton);
+        controls.append(seg, genreButton, noRuButton, shakeButton, historyButton);
         head.append(titles, controls);
         return head;
     }
@@ -4806,6 +4966,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
     }
     interface CardLyricWord { at: number; text: string }
     let lyricsLine = -1;
+    const soundTrack = (sound: SiteSound): WaveTrack => ({ ...(sound.attributes ?? {}), id: sound.id });
     function outsideTrack(): WaveTrack | null {
         const sound = player?.getCurrentSound();
         if (!sound?.id || !sound.attributes) return null;
@@ -5145,6 +5306,13 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         } else top.append(play, lines);
         const canvas = el('canvas', 'scw-wf' + (current || outside ? ' live' : ''));
         const meta = el('div', 'scw-meta');
+        // Повтор трека (2.15.12): ведёт ту же кнопку, что в нижнем баре сайта; горит, пока включён «повтор трека»
+        const repeatButton = (): HTMLButtonElement => {
+            const node = button('scw-like', 'repeat', T.repeat, 'repeat');
+            node.title = T.repeat;
+            node.setAttribute('aria-pressed', String(document.querySelector('.playControls .repeatControl')?.classList.contains('m-one') === true));
+            return node;
+        };
         // «⋯» карточки: то же меню трека, что по правому клику и в нижнем баре (wave/menu.ts)
         const trackMenuButton = (): HTMLButtonElement => {
             const node = button('scw-like', 'track-menu', T.menuActions, 'dots');
@@ -5165,7 +5333,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const more = button('scw-like', 'more', T.more, 'more');
             more.title = T.more + ', Ctrl+M';
             more.setAttribute('aria-pressed', String(moreTracks.has(current.track.id)));
-            meta.append(el('div', 'scw-why', reasonText(current.reason, T)), clipSection.button(), volumeSection.card(), later, more, ...[lyricsButton()].filter((node): node is HTMLButtonElement => !!node), like, dislike, trackMenuButton(), el('div', 'scw-time'));
+            meta.append(el('div', 'scw-why', reasonText(current.reason, T)), clipSection.button(), volumeSection.card(), later, more, ...[lyricsButton()].filter((node): node is HTMLButtonElement => !!node), repeatButton(), like, dislike, trackMenuButton(), el('div', 'scw-time'));
         } else if (outside) {
             const next = nextUpTitle();
             // Трек не из волны (2.8.5): «Моя волна» и «Волна по треку» компактными капсулами в том же ряду, что
@@ -5179,7 +5347,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const like = button('scw-like', 'like', T.like, 'heart');
             like.title = T.like + ', Ctrl+L';
             like.setAttribute('aria-pressed', String(currentLiked));
-            meta.append(waveButton, seedButton, ...[lyricsButton()].filter((node): node is HTMLButtonElement => !!node), el('div', 'scw-why'), clipSection.button(), volumeSection.card(), like, trackMenuButton(), el('div', 'scw-time'));
+            meta.append(waveButton, seedButton, ...[lyricsButton()].filter((node): node is HTMLButtonElement => !!node), el('div', 'scw-why'), clipSection.button(), volumeSection.card(), repeatButton(), like, trackMenuButton(), el('div', 'scw-time'));
         } else if (state === 'empty') {
             if (genre) meta.append(textButton('drop-genre', T.dropGenre));
             if (mode === 'fresh') meta.append(textButton('to-similar', T.toSimilar));
@@ -5625,6 +5793,9 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             case 'clear-seed':
                 clearSeed();
                 return;
+            case 'no-ru':
+                toggleNoRussian();
+                return;
             case 'fork-close':
                 closeFork();
                 return;
@@ -5760,6 +5931,21 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
                     setTimeout(render, 150);
                 } else void start();
                 return;
+            case 'repeat': {
+                // Кнопка сайта крутит «выкл → очередь → трек»: жмём, пока не станет «трек», а если он уже включён, выключаем
+                const site = () => document.querySelector<HTMLElement>('.playControls .repeatControl');
+                const node = control;
+                void (async () => {
+                    for (let n = 0; n < 3 && site(); n++) {
+                        const was = site()!.classList.contains('m-one');
+                        site()!.click();
+                        await new Promise((resolve) => setTimeout(resolve, 80));
+                        if (was || site()!.classList.contains('m-one')) break;
+                    }
+                    node.setAttribute('aria-pressed', String(site()?.classList.contains('m-one') === true));
+                })();
+                return;
+            }
             case 'like':
                 (likeButton() as HTMLElement | null)?.click();
                 setTimeout(tick, 400);
@@ -6203,6 +6389,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         document.getElementById('sc-vibe-style')?.remove();
         delete host.__scWaveNoRussian;
         delete host.__scVibeStatus;
+        delete host.__scVibeRun;
         delete host.__scAudioTap;
         delete host.__scEnvelope;
         quietSection.dispose();
@@ -6215,6 +6402,12 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         if (typeof value === 'boolean') applyNoRussian(value);
     };
     host.__scVibeStatus = () => vibeSection.recheck();
+    // Общее поле шапки в режиме «Волна»: разбор запроса и настройка волны без строки на странице
+    host.__scVibeRun = (text: unknown) => {
+        if (typeof text !== 'string' || !text.trim()) return false;
+        void vibeSection.run(text);
+        return true;
+    };
     // Переливы под бит: звуковая цепочка сайта для анализатора и форма волны играющего трека с позицией,
     // если анализатор слышит тишину (зашифрованный поток Web Audio не отдаёт)
     host.__scAudioTap = () => quietSection.siteAudio();
@@ -6238,7 +6431,10 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         exclusionsPromise = null;
         // Из F1 могли снять «Больше такого»: профиль вкуса тоже перечитывается
         tasteAt = 0;
-        void ensureExclusions();
+        // Из F1 отметки и прибавляются (восстановление из копии): подборка и очередь впереди чистятся по новым
+        void ensureExclusions().then(() => {
+            if (!disposed) purgeExcluded();
+        });
     };
     window.addEventListener('pagehide', dispose, { once: true });
     window.addEventListener('online', onOnline);
@@ -6264,8 +6460,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
 const pageHelpers = [
     normalizeTag, tagKeys, tagShares, trackLang, genreKeys, genreEnglish, genreCanon, genrePhrases, genreParts, genreMain, parseGenres, formatGenres, genreKeysFor, classifyLink, classifyTag, canonicalUrl, trackMatchesGenre, trackArtist, rememberRecent, retryDelay,
     isWaveEligible, freshEnough, acceptCandidate, pickSpaced, spacingKeys, spacingGap, tasteMaps, tasteSlot, tasteForTime, sourceBias, trackTraits, seriesTrait, tasteScore, tasteOrder, tasteReason, applyTasteReasons, shuffleInPlace, topGenres, fillText, reasonText, shapeSamples,
-    artworkUrl, coversOf, formatTime, playEnd, siteSource, moodTags, trackPath, localDay, countText, tasteGroups, capPerArtist, forgottenPicks, daySample, artistNames, performerNames, sharedPerformer, isNewArtist, spreadBy, balanceShares, pickFinds, lowQuality, qualityScore, consensusScore,
-    moodList, moodDictionary, trackMood, playlistMood, artistMoods, neighborMood, moodScore, russianTrack, vibeLangOk, vibeScore, vibeRank, vibeExact, installVibe, installDock, installVolume, volumeAt, volumeWheel, installClip, clipArtwork, verticalFrame, clipLineAt, clipSeekStep, clipNextStyle, clipTime, clipVolumeIcon, clipVolumeStep, clipBarLevels, clipBassLevel, clipPseudoWave, clipRecordMime, clipRecordFormats, clipFailReason, clipOutputSize, clipCrop, clipSimpleText, qrMatrix, qrSvg, installSwap, installFull, installLikes, likeStreak, trackAccess, installForYou, installJam, ...jamHelpers,
+    artworkUrl, coversOf, formatTime, playEnd, siteSource, moodTags, trackPath, localDay, countText, tasteGroups, capPerArtist, forgottenPicks, daySample, artistNames, performerNames, sharedPerformer, isNewArtist, spreadBy, balanceShares, pickFinds, lowQuality, qualityScore, consensusScore, copyTextFallback,
+    moodList, moodDictionary, trackMood, playlistMood, artistMoods, neighborMood, moodScore, russianTrack, vibeLangOk, vibeScore, vibeRank, vibeExact, installVibe, installDock, installVolume, volumeAt, volumeWheel, installClip, clipArtwork, verticalFrame, clipLineAt, clipSeekStep, clipNextStyle, clipTime, clipVolumeIcon, clipVolumeStep, clipBarLevels, clipBassLevel, clipPseudoWave, clipRecordMime, clipRecordFormats, clipFailReason, clipOutputSize, clipCrop, clipSimpleText, qrMatrix, qrSvg, installSwap, installFull, isBlockedTrack, installLikes, likeStreak, trackAccess, installForYou, installJam, ...jamHelpers,
     ...identity.identityHelpers, ...sources.sourceHelpers, ...libraryMix.libraryHelpers, siteRequires, installPlaybackPage, installPlaybackRecovery, createSeekWatch, restorePosition, seekBackDelta,
     installVersions, installLibrary, installRadar, installShelf, installMenu, installDownload, pickTranscoding, installQuiet, quietBounds, openStream, parseHlsPlaylist, quietOptionsOf, installScout, scoutStart, dropAt, glowPalette, installSources, relatedArtistsOf, scMixesOf, likedOwner, likersOf, tasteNeighbors, likedTracksOf, neighborLikes, interleaveMixes,
 ];

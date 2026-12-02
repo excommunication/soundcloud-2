@@ -3,26 +3,23 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 const SEND_CHANNELS = new Set([
     'cancel-refresh',
     'close-window',
+    'header-release',
+    'header-search',
     'maximize-window',
     'minimize-window',
     'navigate-back',
     'navigate-forward',
     'refresh-page',
-    'show-appearance-menu',
     'title-bar-double-click',
-    'toggle-history',
-    'open-likes',
-    'toggle-queue',
-    'toggle-settings',
 ]);
 
-const INVOKE_CHANNELS = new Set(['get-header-texts', 'get-navigation-controls-enabled', 'is-maximized']);
+const INVOKE_CHANNELS = new Set(['get-header-texts', 'is-maximized']);
 
 const ON_CHANNELS = new Set([
+    'focus-search',
+    'header-crumbs',
     'header-texts',
-    'history-recap',
     'history-state',
-    'navigation-controls-toggle',
     'navigation-state-changed',
     'refresh-state-changed',
     'window-maximized-changed',

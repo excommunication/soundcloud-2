@@ -9,7 +9,7 @@ import type { PlaySignal } from '../types';
 import { glowPalette } from './wave/glow';
 
 // Поддельный сайт: плеер, API и модель трека через тот же webpackJsonp, что у SoundCloud
-interface FakeItem { sound: { id: number; currentTime?(): number; getMediaDuration?(): number }; explicit?: boolean; sourceInfo?: { type: string } }
+interface FakeItem { sound: { id: number; attributes?: WaveTrack; currentTime?(): number; getMediaDuration?(): number }; explicit?: boolean; sourceInfo?: { type: string } }
 // Позиция играющего трека, мс: тест двигает её сам
 let position = 0;
 type Extra = (name: string, path: Record<string, unknown>, query: Record<string, unknown>) => unknown;
@@ -453,6 +453,48 @@ it('одно меню трека: «⋯» карточки, __scTrackMenu бар
     rightClick(frame);
     expect(menuActs()).toEqual(playing);
     expect(site.player.getCurrentSound()).not.toBeNull();
+});
+
+it('три точки > скопировать ссылку: пишет в clipboard и падает на execCommand при отказе', async () => {
+    const site = fakeSite(relatedTracks, siteExtra);
+    const outside: WaveTrack = { id: 777, kind: 'track', title: 'Outside', duration: 200000, permalink_url: 'https://soundcloud.com/art/outside', user_id: 900, user: { id: 900, username: 'Art' } };
+    site.setItems([{ sound: { id: outside.id, attributes: outside } }], 0);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    const prevClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const prevExec = Object.getOwnPropertyDescriptor(document, 'execCommand');
+    try {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+        document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!.click();
+        choose('copy-link');
+        await Promise.resolve();
+        expect(writeText).toHaveBeenCalledWith('https://soundcloud.com/art/outside');
+        expect(document.querySelector('.scw-toast.on')?.textContent).toBe('Link copied');
+
+        writeText.mockRejectedValueOnce(new Error('denied'));
+        const execCommand = vi.fn(() => true);
+        Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+        document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!.click();
+        choose('copy-link');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(execCommand).toHaveBeenCalledWith('copy');
+        expect(document.querySelector('.scw-toast.on')?.textContent).toBe('Link copied');
+
+        writeText.mockRejectedValueOnce(new Error('denied'));
+        execCommand.mockReturnValueOnce(false);
+        document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!.click();
+        choose('copy-link');
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(document.querySelector('.scw-toast.on')?.textContent).toBe('https://soundcloud.com/art/outside');
+    } finally {
+        if (prevClipboard) Object.defineProperty(navigator, 'clipboard', prevClipboard);
+        else delete (navigator as unknown as Record<string, unknown>).clipboard;
+        if (prevExec) Object.defineProperty(document, 'execCommand', prevExec);
+        else delete (document as unknown as Record<string, unknown>).execCommand;
+    }
 });
 
 it('В7: переключатели листаются стрелками, Home и End, в порядке Tab только выбранный', async () => {
@@ -1317,7 +1359,7 @@ it('В7: «Не нравится» в блоке волны ставит сле�
     await vi.advanceTimersByTimeAsync(1100);
     const first = site.player.getCurrentSound()!.id;
     const labels = [...document.querySelectorAll<HTMLElement>('#sc-wave .scw-meta .scw-like')].map((node) => node.dataset.act);
-    expect(labels).toEqual(['later', 'more', 'like', 'dislike', 'track-menu']);
+    expect(labels).toEqual(['later', 'more', 'repeat', 'like', 'dislike', 'track-menu']);
     expect(document.querySelector('#sc-wave .scw-meta .scv[data-kind="card"] [data-vol="mute"]')).not.toBeNull();
     document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
     await vi.advanceTimersByTimeAsync(100);
@@ -1503,6 +1545,33 @@ it('исчерпанная подборка перед последним тре
     await vi.advanceTimersByTimeAsync(1100);
     // После последнего трека волны играет автоплей SoundCloud, а не тишина
     expect(site.states.fallbackEnabled).toBe(true);
+});
+
+it('станция автоплея сайта после подборки: треки под «Не нравится» (Roddy, затем Footsies) пропускаются, а не возвращаются в том же порядке', async () => {
+    const few = (seed: number): WaveTrack[] => [0, 1].map((i) => ({ id: seed * 1000 + i, kind: 'track', user_id: seed * 10 + i, duration: 200000, title: 'Few ' + seed + '-' + i }));
+    const site = fakeSite(few);
+    fakeExclusions([
+        { id: 9101, title: 'RODDY RICCH - THE BOX', artist: 'LittleVictah', artistId: 7000 },
+        { id: 9102, title: 'FOOTSIES', artist: 'Tinman', artistId: 7001 },
+    ]);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queued = site.player.replaceQueue.mock.calls[0][0] as FakeItem[];
+    const station = (id: number, title: string, artist: string, artistId: number): FakeItem =>
+        ({ sound: { id, attributes: { id, kind: 'track', title, duration: 200000, user_id: artistId, user: { id: artistId, username: artist } } }, sourceInfo: { type: 'station' } });
+    const roddy = station(9101, 'RODDY RICCH - THE BOX', 'LittleVictah', 7000);
+    const footsies = station(9102, 'FOOTSIES', 'Tinman', 7001);
+    // Другая загрузка той же песни Roddy: id не совпадает с отметкой, совпадает песня
+    const roddyCopy = station(9103, 'RODDY RICCH - THE BOX', 'LittleVictah', 7000);
+    const fine = station(9104, 'Fine Song', 'Somebody', 7002);
+    // Подборка кончилась, автоплей вернулся, станция сайта добавила свои треки в одном и том же порядке
+    site.setItems(queued.concat([roddy, footsies, roddyCopy, fine]), queued.length - 1);
+    await vi.advanceTimersByTimeAsync(1100);
+    site.setItems(site.player.getQueue().slice(), queued.length);
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(site.player.getCurrentSound()!.id).toBe(9104);
 });
 
 it('«Не нравится» уводит трек из очереди, играющий сменяется следующим, отметка уходит в main', async () => {
@@ -4288,6 +4357,24 @@ it('P7: «Версии этого трека»: та же запись и дру
     expect(document.querySelector('.scw-dialog')).toBeNull();
 });
 
+it('«Не нравится» из хранилища держится за песней: перезалив с другим id и каналом не встаёт в очередь', async () => {
+    const reupload = (seed: number): WaveTrack[] => [
+        ...relatedTracks(seed),
+        { id: 8001, kind: 'track', title: 'RODDY RICCH - THE BOX', duration: 200000, policy: 'ALLOW', user_id: 7001, user: { id: 7001, username: 'Fan Channel' } },
+        { id: 8002, kind: 'track', title: 'Roddy Ricch - The Box (Sped Up)', duration: 160000, policy: 'ALLOW', user_id: 7002, user: { id: 7002, username: 'Speed Channel' } },
+    ];
+    const site = fakeSite(reupload);
+    // Отмечена загрузка LittleVictah: отметка в main хранит название, имя и id загрузчика, но не id перезалива
+    fakeExclusions([{ id: 8000, title: 'RODDY RICCH - THE BOX', artist: 'LittleVictah', artistId: 7000 }]);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.getElementById('sc-wave')!.querySelector<HTMLButtonElement>('.scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const ids = site.player.getQueue().slice().map((item) => item.sound.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids).not.toContain(8001);
+});
+
 it('A20: очередь сайта, ручное добавление и «Версии этого трека» не режутся запретами подбора', async () => {
     const slowed: WaveTrack = { id: 557, kind: 'track', title: 'Art - Song (Slowed)', duration: 260000, user_id: 902, user: { id: 902, username: 'Slow' }, permalink_url: 'https://soundcloud.com/slow/song-slowed' };
     const site = fakeSite(relatedTracks, (name, path, query) => {
@@ -4910,4 +4997,205 @@ it('«Недавно играло» в обзоре библиотеки пок�
     expect(document.querySelector('.collectionSection__title')?.textContent).toBe('Listening history');
     expect(document.querySelector<HTMLAnchorElement>('.scl-rc-all')?.getAttribute('href')).toBe('/you/history');
     expect(site.api.callEndpoint.mock.calls.some(([name, , query]) => name === 'playHistoryTracks' && (query as { limit?: number }).limit === 40)).toBe(true);
+});
+
+it('«Недавно играло» без истории сразу отдаёт секцию сайту: ранние правила её больше не прячут', async () => {
+    history.replaceState(null, '', '/you/library');
+    document.body.innerHTML =
+        '<div class="collectionSection"><div class="collectionSection__top"><h2 class="collectionSection__title">Недавно играло</h2></div>' +
+        '<div class="lazyLoadingList"><ul><li class="badgeList__item"><div class="playableTile"><div class="sc-artwork"></div></div></li></ul></div></div>';
+    fakeSite(relatedTracks, (name) => (name === 'playHistoryTracks' ? { collection: [] } : undefined));
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(document.querySelector('.scl-recent')).toBeNull();
+    const section = document.querySelector('.collectionSection')!;
+    expect(section.classList.contains('scl-recent-off')).toBe(true);
+    expect(section.classList.contains('scl-recent-on')).toBe(false);
+});
+
+// Зацикливание на двух треках: после нажатого когда-то «Назад» сайт обходит недоступный трек назад, а не вперёд,
+// и дослушанный трек начинается снова. Волна перескакивает недоступный трек вперёд
+async function bounceSetup() {
+    const site = fakeSite(relatedTracks);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queue = site.player.getQueue().slice();
+    site.setItems(queue, 2);
+    position = 10000;
+    // Клик запуска уже не «недавнее действие человека»
+    await vi.advanceTimersByTimeAsync(5000);
+    position = 195000;
+    await vi.advanceTimersByTimeAsync(1100);
+    return { site, queue };
+}
+it('отскок назад от недоступного трека (опрос его застал): волна идёт дальше, а не по кругу между двумя', async () => {
+    const { site, queue } = await bounceSetup();
+    // Трек кончился, сайт перешёл на следующий, тот не зазвучал, и сайт вернулся назад
+    site.setItems(queue, 3);
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    site.setItems(queue, 2);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[4].sound.id);
+});
+it('отскок назад, который опрос не застал: дослушанный трек сам начался заново, волна ставит трек за недоступным', async () => {
+    const { site, queue } = await bounceSetup();
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[4].sound.id);
+});
+it('повтор трека включён: трек сам начинается заново и волна его не уводит', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div class="playControls"><button class="repeatControl m-one"></button></div>');
+    const { site, queue } = await bounceSetup();
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[2].sound.id);
+});
+it('человек нажал «Назад»: волна возврат не трогает', async () => {
+    const { site, queue } = await bounceSetup();
+    site.setItems(queue, 3);
+    position = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    site.setItems(queue, 2);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(site.player.getCurrentSound()!.id).toBe(queue[2].sound.id);
+});
+it('догрузка не ставит трек, который уже стоит в очереди (поставленный руками)', async () => {
+    const site = fakeSite(relatedTracks);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queue = site.player.getQueue().slice();
+    const queuedIds = new Set(queue.map((item) => item.sound.id));
+    // Подходящие похожие, которых ещё нет в очереди: один из них человек сам поставил в конец
+    const spare = [1, 2, 3].flatMap((seed) => relatedTracks(seed)).filter((track) => track.policy !== 'SNIP' && !queuedIds.has(track.id));
+    expect(spare.length).toBeGreaterThan(1);
+    site.setItems([...queue, ...spare.map((track): FakeItem => ({ sound: { id: track.id, attributes: track }, explicit: true }))], 7);
+    await vi.advanceTimersByTimeAsync(1100);
+    const ids = site.player.getQueue().slice().map((item) => item.sound.id);
+    expect(new Set(ids).size).toBe(ids.length);
+});
+it('«Не нравится» у последнего трека очереди: волна догружает и сразу переходит на новый трек', async () => {
+    const site = fakeSite(relatedTracks);
+    const bridge = fakeExclusions();
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    const queue = site.player.getQueue().slice();
+    // Только текущий трек: догрузка ещё не успела
+    site.setItems(queue.slice(0, 1), 0);
+    const first = queue[0].sound.id;
+    document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(bridge.set).toHaveBeenCalledWith(77, 'track', expect.objectContaining({ id: first }), true);
+    expect(site.player.getCurrentSound()!.id).not.toBe(first);
+    expect(site.player.getQueue().slice().filter((item) => item.sound.id === first)).toHaveLength(1);
+});
+it('«Не нравится» у трека, с которого началась волна по играющему треку: он тоже сразу сменяется', async () => {
+    const site = fakeSite(relatedTracks, siteExtra);
+    const bridge = fakeExclusions();
+    const row = listRow();
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    site.setItems([{ sound: { id: 555 } }], 0);
+    rightClick(row.querySelector('.soundTitle__title')!);
+    choose('wave-track');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(site.player.getCurrentSound()?.id).toBe(555);
+    document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(bridge.set).toHaveBeenCalledWith(77, 'track', expect.objectContaining({ id: 555 }), true);
+    expect(site.player.getCurrentSound()?.id).not.toBe(555);
+});
+it('«Не нравится» не записался в main: играющий трек всё равно сменяется', async () => {
+    const site = fakeSite(relatedTracks);
+    const bridge = fakeExclusions();
+    bridge.set.mockResolvedValue(false as never);
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
+    await vi.advanceTimersByTimeAsync(1100);
+    const first = site.player.getCurrentSound()!.id;
+    document.querySelector<HTMLElement>('#sc-wave [data-act="dislike"]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(site.player.getCurrentSound()!.id).not.toBe(first);
+});
+
+it('«Без RU» стоит в ряду управления волны рядом с жанром, строки ввода «Настроить волну» на странице нет', async () => {
+    fakeSite(relatedTracks, siteExtra);
+    fakeExclusions();
+    const waveOptions = { set: vi.fn(async () => true) };
+    Object.assign((window as unknown as { soundcloudAPI: object }).soundcloudAPI, { waveOptions });
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    // Длинной строки ввода и её кнопок больше нет, пока запрос не пришёл, узла вообще не видно
+    expect(document.querySelector('#sc-vibe input, #sc-vibe form, .scv-bar')).toBeNull();
+    expect((document.getElementById('sc-vibe') as HTMLElement | null)?.hidden ?? true).toBe(true);
+    const controls = document.querySelector<HTMLElement>('#sc-wave .scw-controls')!;
+    const chip = controls.querySelector<HTMLButtonElement>('.scw-noru')!;
+    expect(chip.textContent).toBe('No RU');
+    expect(chip.getAttribute('aria-pressed')).toBe('false');
+    // Тот же стиль и тот же ряд, что у «Любой жанр»
+    expect(chip.classList.contains('scw-genre')).toBe(true);
+    expect(chip.previousElementSibling?.getAttribute('data-act')).toBe('genre');
+    chip.click();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(waveOptions.set).toHaveBeenCalledWith('waveNoRussian', true);
+    const again = document.querySelector<HTMLButtonElement>('#sc-wave .scw-noru')!;
+    expect(again.getAttribute('aria-pressed')).toBe('true');
+    expect(again.classList.contains('set')).toBe(true);
+    // Переключение из F1 перерисовывает ту же кнопку
+    (window as unknown as { __scWaveNoRussian: (value: boolean) => void }).__scWaveNoRussian(false);
+    expect(document.querySelector('#sc-wave .scw-noru')?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('общее поле шапки: __scVibeRun ведёт разбор запроса, ход и итог видны над блоком волны, пустой запрос не принимается', async () => {
+    const phonk = Array.from({ length: 12 }, (_, i): WaveTrack => ({
+        id: 7001 + i, kind: 'track', title: 'Phonk gym ' + i, genre: 'phonk', duration: 200000, user_id: 800 + i, playback_count: 500000, created_at: new Date().toISOString(),
+        user: { id: 800 + i, username: 'Maker ' + i, permalink_url: 'https://soundcloud.com/maker' + i }, permalink_url: 'https://soundcloud.com/maker' + i + '/phonk-gym',
+    }));
+    const site = fakeSite(relatedTracks, (name, path, query) => (name === 'searchCategory' && query.q === 'phonk gym' ? { collection: phonk } : siteExtra(name, path, query)));
+    fakeExclusions();
+    const plan = { title: 'Фонк в зал', queries: ['phonk gym'], tags: [], tracks: [], artists: [], words: ['phonk'], avoid: [], lang: 'any', popularity: 'hits', fresh: false, source: 'local', sources: ['Чарт Deezer'] };
+    const planVibe = vi.fn(async () => ({ plan }));
+    Object.assign((window as unknown as { soundcloudAPI: object }).soundcloudAPI, { vibe: { status: async () => false, plan: planVibe } });
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    const run = (window as unknown as { __scVibeRun: (text: unknown) => boolean }).__scVibeRun;
+    expect(run('   ')).toBe(false);
+    expect(run(42)).toBe(false);
+    expect(planVibe).not.toHaveBeenCalled();
+    expect(run('фонк в зал')).toBe(true);
+    // Ход разбора виден сразу, до ответа
+    const vibe = document.getElementById('sc-vibe') as HTMLElement;
+    expect(vibe.hidden).toBe(false);
+    expect(vibe.nextElementSibling?.id).toBe('sc-wave');
+    expect(vibe.querySelector('.scv-status span.on')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(planVibe).toHaveBeenCalledWith('фонк в зал', expect.objectContaining({ noRussian: false }));
+    // Итог не теряется: карточка «Волна настроена» с названием, числом треков и источником; сама волна идёт от запроса
+    expect(vibe.hidden).toBe(false);
+    expect(vibe.querySelector('.scv-title')?.textContent).toBe('Wave tuned: Фонк в зал');
+    expect(vibe.querySelector('.scv-sub')?.textContent).toContain('from Чарт Deezer');
+    expect(vibe.querySelector('.scv-status')?.hasAttribute('hidden')).toBe(true);
+    expect(site.player.replaceQueue).toHaveBeenCalled();
+    expect(document.querySelector('#sc-wave .scw-controls .scw-genre.set .scw-label')?.textContent).toBe('Фонк в зал');
+});
+
+it('общее поле шапки: ничего не нашлось — понятное сообщение, узел хода снова скрыт', async () => {
+    fakeSite(relatedTracks, siteExtra);
+    fakeExclusions();
+    const plan = { title: 'Тишина', queries: ['zzzz'], tags: [], tracks: [], artists: [], words: ['zzzz'], avoid: [], lang: 'any', popularity: 'hits', fresh: false, source: 'local' };
+    Object.assign((window as unknown as { soundcloudAPI: object }).soundcloudAPI, { vibe: { status: async () => false, plan: vi.fn(async () => ({ plan })) } });
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    expect((window as unknown as { __scVibeRun: (text: unknown) => boolean }).__scVibeRun('zzzz')).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(document.querySelector('.scw-toast')?.textContent).toBe('Nothing fitting found. Try putting it differently');
+    expect((document.getElementById('sc-vibe') as HTMLElement).hidden).toBe(true);
 });

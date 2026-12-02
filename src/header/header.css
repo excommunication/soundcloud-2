@@ -11,50 +11,174 @@ body {
     --header-bg: #070a12;
     --header-text: #ffffff;
     --header-accent: var(--sc2-accent);
+    --header-muted: #8a93ab;
     --hover-bg: rgba(255, 255, 255, 0.1);
     --scrollbar-bg: rgba(255, 255, 255, 0.05);
     --scrollbar-thumb: rgba(255, 255, 255, 0.2);
     --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
 }
 
+/* Шапка справа от левой панели: слева «назад», «вперёд», обновить и крошки, по центру общее поле, справа кнопки окна.
+   Крайние колонки равны, поэтому поле стоит по центру; пустое место таскает окно */
 .custom-header {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 560px) minmax(0, 1fr);
     align-items: center;
-    height: 32px;
+    column-gap: 12px;
+    height: 44px;
     background-color: var(--header-bg);
     color: var(--header-text);
     -webkit-app-region: drag;
-    padding: 0 0px;
-    transition:
-        background-color 0.3s,
-        color 0.3s;
+    padding: 0;
+}
+
+.head-left,
+.head-right {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 100%;
+}
+.head-right {
+    justify-content: flex-end;
 }
 
 .navigation-controls {
-    display: none; /* Hidden by default, shown when enabled */
+    display: flex;
+    flex: none;
     align-items: center;
-    padding-left: 4px;
-    padding-top: 2px;
+    padding-left: 10px;
     -webkit-app-region: no-drag;
 }
 
-.navigation-controls.visible {
+/* Крошки «Раздел / Подраздел»: родитель серый, последняя часть белая; длинное обрезается многоточием */
+.crumbs {
     display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1;
+    min-width: 0;
+    margin-left: 8px;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 700;
+    container-type: inline-size;
+    -webkit-app-region: no-drag;
+}
+/* В узкой шапке остаётся только последняя часть крошек */
+@container (max-width: 170px) {
+    .crumbs span {
+        display: none;
+    }
+}
+.crumbs span {
+    flex: none;
+    color: var(--header-muted);
+    font-weight: 600;
+}
+.crumbs b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 700;
+}
+.crumbs > :only-child {
+    color: var(--header-text);
 }
 
-.navigation-controls.hidden {
-    display: none;
+/* Общее поле: поиск по сайту или волна по описанию, справа переключатель режима */
+.search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    min-width: 0;
+    padding: 0 4px 0 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    color: var(--header-muted);
+    -webkit-app-region: no-drag;
+    transition:
+        background-color 0.15s,
+        border-color 0.15s,
+        box-shadow 0.15s;
 }
-
-/* Reserve space for native macOS traffic light controls */
-body.platform-darwin .custom-header {
-    padding-left: 80px;
-    padding-right: 12px;
+.search:hover {
+    background: rgba(255, 255, 255, 0.07);
 }
-
-body.platform-darwin .navigation-controls {
-    padding-left: 0;
+.search:focus-within {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+.search[data-mode='wave']:focus-within {
+    border-color: rgba(255, 179, 138, 0.55);
+    box-shadow: 0 0 0 3px rgba(255, 140, 80, 0.12);
+}
+.search-ico {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.search-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--header-text);
+    font: 500 13px/1 inherit;
+    font-family: inherit;
+    user-select: text;
+}
+.search-input::placeholder {
+    color: var(--header-muted);
+    opacity: 1;
+}
+.mode {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+}
+.mode-btn {
+    height: 22px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--header-muted);
+    font: 600 11.5px/1 inherit;
+    font-family: inherit;
+    white-space: nowrap;
+    cursor: default;
+    transition:
+        background-color 0.12s,
+        color 0.12s;
+}
+.mode-btn.ai {
+    color: #ffb38a;
+}
+.mode-btn[aria-checked='true'] {
+    background: #fff;
+    color: #0b1020;
+}
+.mode-btn:not([aria-checked='true']):hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+.mode-btn:focus-visible {
+    outline: 2px solid var(--header-text);
+    outline-offset: -2px;
 }
 
 .nav-button {
@@ -62,8 +186,8 @@ body.platform-darwin .navigation-controls {
     align-items: center;
     justify-content: center;
     width: 32px;
-    height: 24px;
-    margin-right: 4px;
+    height: 28px;
+    margin-right: 2px;
     border-radius: 4px;
     opacity: 0.7;
     transition:
@@ -109,17 +233,6 @@ body.platform-darwin .navigation-controls {
     }
 }
 
-/* Кнопки клиента: видны всегда, в отличие от навигации */
-.app-actions {
-    display: flex;
-    align-items: center;
-    padding-left: 4px;
-    padding-top: 2px;
-    -webkit-app-region: no-drag;
-}
-.navigation-controls.visible + .app-actions {
-    padding-left: 0;
-}
 button.nav-button {
     border: none;
     background: transparent;
@@ -127,24 +240,6 @@ button.nav-button {
     color: inherit;
     font: inherit;
     cursor: default;
-}
-/* Сводка прошлой недели ждёт просмотра: оранжевая точка у кнопки истории */
-#history-btn {
-    position: relative;
-}
-#history-btn.has-news {
-    opacity: 1;
-}
-#history-btn.has-news::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    right: 6px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--sc2-accent);
-    box-shadow: 0 0 0 2px var(--header-bg);
 }
 .nav-button[aria-pressed='true'] {
     opacity: 1;
@@ -162,10 +257,10 @@ button.nav-button {
     align-items: center;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
-    max-width: calc(100% - 220px);
     cursor: default;
     flex: 1;
+    min-width: 0;
+    height: 100%;
 }
 
 .window-controls {
@@ -189,7 +284,7 @@ button.nav-button {
     align-items: center;
     justify-content: center;
     width: 46px;
-    height: 32px;
+    height: 44px;
     opacity: 1;
     transition: background-color 0.2s ease;
 }
@@ -200,7 +295,7 @@ button.nav-button {
     align-items: center;
     justify-content: center;
     width: 46px;
-    height: 32px;
+    height: 44px;
     opacity: 1;
     transition: background-color 0.2s ease;
     border: none;
@@ -269,6 +364,6 @@ body.platform-win32 .windows-controls {
 /* SoundCloud 2: спокойная шапка без анимаций, тонкая линия снизу */
 .custom-header {
     position: relative;
-    background: #090b11;
-    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    background: #070a12;
+    box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.07);
 }

@@ -5,7 +5,7 @@ import type { WaveReason, WaveTexts } from './waveTypes';
 
 export const WAVE_TEXTS: Record<'ru' | 'en', WaveTexts> = {
     ru: {
-        wave: 'Моя волна', similar: 'Похожее', fresh: 'Новое', anyGenre: 'Любой жанр', genreInput: 'Жанры через запятую', fromLikes: 'Из твоих лайков',
+        wave: 'Моя волна', similar: 'Похожее', fresh: 'Новое', anyGenre: 'Любой жанр', noRu: 'Без RU', noRuHint: 'Не ставить песни на русском в волну', genreInput: 'Жанры через запятую', fromLikes: 'Из твоих лайков',
         hintSimilar: 'Похоже на то, что ты слушаешь и лайкаешь', hintFresh: 'Треки в твоём вкусе, которых ты ещё не слышал', hintGenre: ', в жанре {genre}',
         hintGenres: ', в жанрах {genre}',
         idleSimilar: 'Начнётся с похожего на {seed}', idleSimilarAny: 'Начнётся с похожего на твои лайки', idleFresh: 'Начнётся с треков, которых ты ещё не слышал',
@@ -28,6 +28,7 @@ export const WAVE_TEXTS: Record<'ru' | 'en', WaveTexts> = {
         toastFailed: 'Не получилось: SoundCloud не ответил', toastNotSaved: 'Отметка не сохранилась', toastEmpty: 'Не нашлось похожих треков',
         shake: 'Встряхнуть', history: 'История, Ctrl+H',
         whyTasteArtist: 'Ты любишь {artist}', whyTasteTag: 'Любимый жанр: {genre}',
+        repeat: 'Повтор трека',
         more: 'Больше такого', later: 'Не сейчас', menuUnmore: 'Отменить «Больше такого»', menuUnlater: 'Вернуть в волну',
         toastMore: 'Волна подберёт больше такого', toastUnmore: 'Отметка «Больше такого» снята',
         toastLater: 'Трек не попадёт в волну сутки', toastLaterArtist: 'Артист не попадёт в волну сутки', toastUnlater: 'Снова может попасть в волну',
@@ -94,7 +95,7 @@ export const WAVE_TEXTS: Record<'ru' | 'en', WaveTexts> = {
         pinPlay: 'Волна: {title}', pinRemove: 'Открепить: {title}',
     },
     en: {
-        wave: 'My Wave', similar: 'Similar', fresh: 'New', anyGenre: 'Any genre', genreInput: 'Genres, comma separated', fromLikes: 'From your likes',
+        wave: 'My Wave', similar: 'Similar', fresh: 'New', anyGenre: 'Any genre', noRu: 'No RU', noRuHint: 'Keep Russian-language songs out of the wave', genreInput: 'Genres, comma separated', fromLikes: 'From your likes',
         hintSimilar: 'Similar to what you play and like', hintFresh: 'Tracks in your taste you haven’t heard yet', hintGenre: ', in {genre}',
         hintGenres: ', in {genre}',
         idleSimilar: 'Starts with tracks similar to {seed}', idleSimilarAny: 'Starts with tracks similar to your likes', idleFresh: 'Starts with tracks you haven’t heard yet',
@@ -117,6 +118,7 @@ export const WAVE_TEXTS: Record<'ru' | 'en', WaveTexts> = {
         toastFailed: 'Didn’t work: SoundCloud didn’t respond', toastNotSaved: 'Couldn’t save this', toastEmpty: 'No similar tracks found',
         shake: 'Shake up', history: 'History, Ctrl+H',
         whyTasteArtist: 'You love {artist}', whyTasteTag: 'The {genre} you love',
+        repeat: 'Repeat track',
         more: 'More like this', later: 'Not now', menuUnmore: 'Undo “More like this”', menuUnlater: 'Allow in My Wave',
         toastMore: 'My Wave will play more like this', toastUnmore: '“More like this” removed',
         toastLater: 'This track won’t play in My Wave for 24 hours', toastLaterArtist: 'This artist won’t play in My Wave for 24 hours',

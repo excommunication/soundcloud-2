@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appearanceCss, APPEARANCE_DEFAULTS } from './aurora';
-import { HERO_QUIET, polishCss } from './polish';
+import { GRID, HERO_QUIET, polishCss } from './polish';
 
 describe('полировка «Сцена»', () => {
     const css = polishCss();
@@ -14,6 +14,29 @@ describe('полировка «Сцена»', () => {
         expect(css).toMatch(/:is\(:hover,:focus-visible,:active\) \.playbackTimeline__progressHandle[^{]*\{scale:1\}/);
         // Холст с точками снят
         expect(appearanceCss(APPEARANCE_DEFAULTS)).not.toContain('#sca-line{');
+    });
+    it('линия прогресса лежит на верхней кромке бара и не заходит на кнопку паузы', () => {
+        const rule = (selector: RegExp): string => [...css.matchAll(new RegExp(selector.source + '\\{([^}]*)\\}', 'g'))].map((match) => match[1]).pop() ?? '';
+        // Последнее правило обёртки (оно и действует): 13 px от -11 px, то есть низ на +2 px внутри бара
+        const wrapper = rule(/\.playbackTimeline__progressWrapper/);
+        expect(wrapper).toContain('top:-11px!important');
+        expect(wrapper).toContain('height:13px!important');
+        // Линия прижата к низу обёртки, 3 px: от линии рамки (-1 px) до +2 px; толстеет вверх
+        const line = rule(/\.playbackTimeline__progressBackground,html body \.playControls \.playbackTimeline__progressBar/);
+        expect(line).toContain('bottom:0!important');
+        expect(line).toContain('height:3px!important');
+        expect(line).toContain('transform-origin:50% 100%');
+        // Ручка стоит на линии над баром, без ореола вниз
+        const handle = rule(/\.playControls__inner \.playbackTimeline__progressHandle/);
+        expect(handle).toContain('bottom:0!important');
+        expect(handle).not.toMatch(/0 0 0 [2-9]px/);
+    });
+    it('сетки библиотеки на одной шкале отступов', () => {
+        expect(css).toContain(`--scg-gap:${GRID.gap}px`);
+        expect(css).toContain(`minmax(${GRID.min}px,1fr)`);
+        expect(css).toMatch(/\.scl-recent\{grid-template-columns:repeat\(auto-fill,minmax\(160px,1fr\)\);gap:var\(--scg-gap\)/);
+        expect(css).toMatch(/\.scl-rc\{[^}]*padding:var\(--scg-pad\) var\(--scg-pad\) var\(--scg-pad-b\)/);
+        expect(css).toMatch(/\.collectionSection__top\{display:flex!important;align-items:center/);
     });
     it('у значков бара и карточки нет колец', () => {
         expect(css).toMatch(/\.playbackSoundBadge__actions \.sc-button,[^{]*\{background:transparent!important;box-shadow:none!important/);

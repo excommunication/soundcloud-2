@@ -11,10 +11,15 @@ import type { SiteState } from '../services/siteModules';
 import { normalizeAppearance } from '../services/aurora';
 import { WINTER_KEY, winterEnabled } from '../services/wave/winter';
 import { ISLAND_KEY, normalizeIsland } from '../island/islandSettings';
+import type { Box } from '../services/windowBounds';
+import { isSettingsSection } from '../sidebar/sidebarModel';
+
+type PageBox = Box & { x: number; y: number };
 
 const defaults: Record<string, string | number | boolean> = {
     minimizeToTray: false,
     navigationControlsEnabled: false,
+    sidebarCollapsed: false,
     trackParserEnabled: true,
     hidePromotions: true,
     hideEventsNearYou: true,
@@ -58,8 +63,10 @@ const defaults: Record<string, string | number | boolean> = {
 export class SettingsManager {
     private view: WebContentsView | null = null;
     private disposed = false;
-    /** Раздел, который показать при открытии: «Оформление» из шапки и трея */
-    private section = '';
+    /** Раздел, который сейчас на экране; пусто, пока настройки закрыты */
+    private shown = '';
+    /** Настройки открылись, закрылись или сменили раздел: панель и шапка перерисовывают крошки и подсветку */
+    public onChange: (() => void) | null = null;
     /** Чего страница не нашла у поменявшегося сайта; null, пока всё на месте */
     private siteState: SiteState | null = null;
     private resize = (): void => this.updateBounds();
@@ -68,8 +75,8 @@ export class SettingsManager {
         const view = this.view!;
         if (webContentsGone(view)) return;
         view.webContents.send('update-translations');
-        if (this.section) view.webContents.send('settings-section', this.section);
-        this.section = '';
+        // Страница могла перезагрузиться (восстановление копии): раздел берётся тот, что на экране
+        if (this.shown && this.shown !== 'general') view.webContents.send('settings-section', this.shown);
         view.setVisible(true);
         view.webContents.focus();
         void view.webContents.executeJavaScript("requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('visible')))").catch((error: unknown) => {
@@ -85,6 +92,11 @@ export class SettingsManager {
         private attach: (contents: WebContents) => void = () => undefined,
         private beforeOpen: () => void = () => undefined,
         private gpuRuntime?: GpuRuntimeState,
+        /** Место страницы справа от панели и под шапкой: настройки закрывают ровно его */
+        private pageBox: () => PageBox = () => {
+            const { width, height } = parentWindow.getContentBounds();
+            return { x: 0, y: 0, width, height };
+        },
     ) {
         this.parentWindow.on('resize', this.resize);
         this.parentWindow.once('closed', () => this.dispose());
@@ -115,18 +127,39 @@ export class SettingsManager {
             this.view !== null && event.sender === this.view.webContents && event.senderFrame === event.sender.mainFrame
         );
     }
+    /** Раздел на экране: «general» по умолчанию; пусто, если настройки закрыты */
+    public currentSection(): string {
+        return this.view ? this.shown || 'general' : '';
+    }
+    /** Открыть на разделе или перейти на него; уже открытый раздел остаётся как есть, настройки не закрываются */
+    public open(section = 'general'): void {
+        const target = isSettingsSection(section) ? section : 'general';
+        if (this.disposed) return;
+        if (this.view) {
+            if (target === (this.shown || 'general')) return;
+            this.shown = target;
+            if (!webContentsGone(this.view)) this.view.webContents.send('settings-section', target);
+            this.onChange?.();
+            return;
+        }
+        this.toggle(target);
+    }
+    /** Закрыть, если открыты */
+    public close(): void {
+        if (this.view) this.teardownView();
+    }
     /** section: открыть сразу на разделе; уже открытая панель с разделом переключается на него, а не закрывается */
     public toggle(section = ''): void {
         if (this.disposed) return;
         if (this.view) {
             if (section && !webContentsGone(this.view)) {
-                this.view.webContents.send('settings-section', section);
+                this.open(section);
                 return;
             }
             this.teardownView();
             return;
         }
-        this.section = section;
+        this.shown = isSettingsSection(section) ? section : 'general';
         this.beforeOpen();
         this.view = new WebContentsView({
             webPreferences: {
@@ -140,7 +173,7 @@ export class SettingsManager {
             },
         });
         this.view.setVisible(false);
-        this.view.setBackgroundColor('#00000000');
+        this.view.setBackgroundColor('#0a0d17');
         trustLocalFile(this.view.webContents, join(__dirname, 'settings.html'));
         this.attach(this.view.webContents);
         this.parentWindow.contentView.addChildView(this.view);
@@ -148,10 +181,12 @@ export class SettingsManager {
         void this.view.webContents
             .loadFile(join(__dirname, 'settings.html'))
             .catch((error: unknown) => console.error('Не удалось открыть настройки:', error));
+        this.onChange?.();
     }
     private teardownView(): void {
         const view = this.view;
         this.view = null;
+        this.shown = '';
         if (!view) return;
         if (!this.parentWindow.isDestroyed()) this.parentWindow.contentView.removeChildView(view);
         if (!webContentsGone(view)) {
@@ -160,12 +195,16 @@ export class SettingsManager {
             });
             view.webContents.close();
         }
+        if (!this.disposed) this.onChange?.();
     }
-    // Панель накрывает всю страницу под шапкой: затемнение и окно по центру рисует сама settings.html
+    // Настройки это страница справа от панели и под шапкой: накрывают её целиком, панель и шапка остаются видны
     private updateBounds(): void {
         if (!this.view || this.parentWindow.isDestroyed()) return;
-        const bounds = this.parentWindow.getContentBounds();
-        this.view.setBounds({ x: 0, y: 32, width: bounds.width, height: Math.max(0, bounds.height - 32) });
+        this.view.setBounds(this.pageBox());
+    }
+    /** Панель сменила ширину или окно перестроилось: место страницы изменилось */
+    public relayout(): void {
+        this.updateBounds();
     }
     public getView(): WebContentsView | null {
         return this.view;

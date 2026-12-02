@@ -7,8 +7,10 @@
 // больше 2,5 с лечится перемоткой. Свои действия тех, у кого есть право управлять (трек, пауза, перемотка), уходят в комнату.
 import type { JamState, JamTrack } from '../jam/protocol';
 import * as syncMath from '../jam/sync';
+import * as waveLinks from '../waveLinks';
 
 const { expectedPosition, planFollow, isSeekJump, shouldAdvance } = syncMath;
+const { copyTextFallback } = waveLinks;
 /** Математика для страницы: объявления уходят рядом с installJam */
 export const jamHelpers = [expectedPosition, planFollow, isSeekJump, shouldAdvance];
 
@@ -171,26 +173,6 @@ export function installJam(core: JamCore): JamSection {
         message = text;
         schedulePaint();
     }
-    /** Запасной путь: временное поле и execCommand('copy'); true, только если браузер сказал, что скопировал */
-    function copyFallback(text: string): boolean {
-        const area = document.createElement('textarea');
-        area.value = text;
-        area.setAttribute('readonly', '');
-        area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-        const keep = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        document.body.append(area);
-        let done: boolean;
-        try {
-            area.focus({ preventScroll: true });
-            area.select();
-            done = document.execCommand('copy');
-        } catch {
-            done = false;
-        }
-        area.remove();
-        keep?.focus({ preventScroll: true });
-        return done;
-    }
     /** Код (или ссылка sc2://jam/КОД) в буфер: сначала через main (Electron clipboard), потом запасной путь. «Скопировано» только по факту */
     async function copyOut(code: string, kind: 'code' | 'link'): Promise<void> {
         let ok: boolean;
@@ -199,7 +181,7 @@ export function installJam(core: JamCore): JamSection {
         } catch {
             ok = false;
         }
-        if (!ok) ok = copyFallback(kind === 'link' ? 'sc2://jam/' + code : code);
+        if (!ok) ok = copyTextFallback(kind === 'link' ? 'sc2://jam/' + code : code);
         if (ok) {
             copiedAt = Date.now();
             copiedKind = kind;
@@ -510,7 +492,7 @@ export function installJam(core: JamCore): JamSection {
             empty.append(el('div', 'scj-emptytitle', T.empty), el('div', 'scj-hint', canAddNow() ? T.emptyHintAdd : T.emptyHintHost));
             panel.append(empty);
         } else {
-            const queue = el('ul', 'scj-list scj-queue');
+            const queue = el('ul', 'scj-list scj-queue' + (st.queue.length > 4 ? ' scj-scroll' : ''));
             st.queue.forEach((track, index) => {
                 const item = el('li', 'scj-item scj-qitem');
                 const body = el('div', 'scj-grow');
@@ -553,9 +535,9 @@ export function installJam(core: JamCore): JamSection {
         }
         // Участники
         panel.append(el('div', 'scj-label', T.members + ' · ' + st.members.length));
-        const list = el('ul', 'scj-list');
+        const list = el('ul', 'scj-list scj-members' + (st.members.length > 4 ? ' scj-scroll' : ''));
         for (const member of st.members) {
-            const item = el('li', 'scj-item');
+            const item = el('li', 'scj-item scj-member');
             const who = el('div', 'scj-grow');
             who.append(el('div', 'scj-name', member.name + (member.id === you ? ' (' + T.you + ')' : '')));
             if (member.isHost) who.append(el('div', 'scj-sub', T.host));
@@ -585,59 +567,76 @@ export function installJam(core: JamCore): JamSection {
         const style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = [
-            '.scj{position:fixed;right:16px;bottom:84px;z-index:2147482000;width:340px;max-width:calc(100vw - 32px);max-height:min(72vh,600px);overflow:auto;box-sizing:border-box;padding:14px;border-radius:18px;color:#fff;font:600 13px/1.35 inherit;',
+            // Шкала отступов одна на всю панель: 4 / 8 / 12 / 16 px. Внутренний отступ панели 16 px со всех сторон: справа
+            // 8 px поля + 8 px под полосу прокрутки (scrollbar-gutter), поэтому полоса не наезжает на строки и края ровные
+            '.scj{position:fixed;right:16px;bottom:84px;z-index:2147482000;width:340px;max-width:calc(100vw - 32px);max-height:min(72vh,600px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;box-sizing:border-box;padding:16px 8px 16px 16px;border-radius:18px;color:#fff;font:600 13px/1.35 inherit;',
             'background:linear-gradient(180deg,rgba(28,30,40,.78),rgba(10,11,16,.86));backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 20px 50px -20px rgba(0,0,0,.8);',
             'opacity:0;transform:translateY(8px);transition:opacity .18s ease,transform .18s ease}',
             '.scj.on{opacity:1;transform:none}',
             '.scj *{box-sizing:border-box}',
-            '.scj-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}',
+            // Тонкая полоса прокрутки ровно в ширину зазора (8 px), бегунок с отступом от краёв
+            '.scj::-webkit-scrollbar,.scj-scroll::-webkit-scrollbar{width:8px;background:transparent}',
+            '.scj::-webkit-scrollbar-thumb,.scj-scroll::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:8px;background:rgba(255,255,255,.22) padding-box}',
+            '.scj::-webkit-scrollbar-thumb:hover,.scj-scroll::-webkit-scrollbar-thumb:hover{background-color:rgba(255,255,255,.35)}',
+            '.scj::-webkit-scrollbar-track,.scj-scroll::-webkit-scrollbar-track,.scj::-webkit-scrollbar-corner{background:transparent}',
+            '.scj-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;margin:0 0 12px}',
+            '.scj-head .scj-x{margin-right:-6px}',
             '.scj-title{font-size:15px;font-weight:800}',
-            '.scj-label{margin:12px 0 6px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.55)}',
+            '.scj-label{margin:16px 0 8px;padding:0;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.55)}',
             '.scj-hint,.scj-sub{font-size:12px;font-weight:600;color:rgba(255,255,255,.55)}',
-            '.scj-warn{font-size:14px;font-weight:800;margin:6px 0}',
-            '.scj-msg{margin:8px 0;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.08);font-size:12px}',
-            '.scj-code{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;margin:6px 0 4px}',
-            '.scj-codetext{font-size:clamp(24px,9vw,34px);font-weight:900;letter-spacing:.1em;font-variant-numeric:tabular-nums;white-space:nowrap}',
-            '.scj-btn{appearance:none;border:0;border-radius:999px;padding:7px 14px;margin:6px 0 0;background:rgba(255,255,255,.1);color:#fff;font:inherit;font-weight:700;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}',
-            '.scj-btn:hover:not(:disabled){background:rgba(255,255,255,.18)}.scj-btn:disabled{opacity:.5;cursor:default}',
-            '.scj-btn.primary{background:#f50;box-shadow:none}.scj-btn.primary:hover:not(:disabled){background:#ff6a26}',
-            '.scj-btn.danger{display:block;margin-top:12px}',
-            '.scj-x{appearance:none;border:0;border-radius:8px;min-width:26px;height:26px;padding:0 6px;background:transparent;color:rgba(255,255,255,.75);font:inherit;font-weight:800;cursor:pointer}.scj-x:hover{background:rgba(255,255,255,.14);color:#fff}',
-            '.scj-form{display:flex;flex-direction:column;gap:2px}.scj-or{margin:10px 0 2px;font-size:12px;color:rgba(255,255,255,.55)}',
-            '.scj-line{display:flex;gap:8px;align-items:center}.scj-line .scj-btn{margin:0}',
-            '.scj-input{flex:1;min-width:0;border:0;border-radius:10px;padding:8px 10px;background:rgba(255,255,255,.1);color:#fff;font:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.scj-input::placeholder{color:rgba(255,255,255,.4)}',
-            '.scj-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}',
-            '.scj-item{display:flex;align-items:center;gap:8px;padding:4px 2px}',
-            '.scj-grow{flex:1;min-width:0}.scj-name,.scj-track{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scj-track{font-size:14px;font-weight:800}',
             '.scj-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-            '.scj-av{flex:none;width:30px;height:30px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.14);font-weight:800}.scj-av img{width:100%;height:100%;object-fit:cover;display:block}',
-            '.scj-mini{display:flex;align-items:center;gap:5px;font-size:11px;color:rgba(255,255,255,.7);cursor:pointer}',
-            '.scj-row{display:flex;align-items:center;gap:10px;margin-top:8px;cursor:pointer}.scj-row.off{opacity:.6;cursor:default}',
-            '.scj input[type=checkbox]{accent-color:#f50}',
+            '.scj-warn{font-size:14px;font-weight:800;margin:0 0 8px}',
+            '.scj-msg{margin:12px 0 0;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.08);font-size:12px}',
+            // Код комнаты: код слева, «Копировать» справа
+            '.scj-code{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 0 4px}',
+            '.scj-codetext{min-width:0;font-size:clamp(24px,9vw,34px);font-weight:900;letter-spacing:.1em;font-variant-numeric:tabular-nums;white-space:nowrap}',
+            // Кнопки: одна высота, одинаковый отступ сверху
+            '.scj-btn{appearance:none;border:0;border-radius:999px;min-height:32px;padding:0 16px;margin:0;background:rgba(255,255,255,.1);color:#fff;font:inherit;font-weight:700;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}',
+            '.scj-btn:hover:not(:disabled){background:rgba(255,255,255,.18)}.scj-btn:disabled{opacity:.5;cursor:default}',
+            '.scj-btn:focus-visible,.scj-x:focus-visible{outline:2px solid var(--sc2-accent,#fff);outline-offset:2px}',
+            '.scj-btn.primary{background:#f50;box-shadow:none}.scj-btn.primary:hover:not(:disabled){background:#ff6a26}',
+            '.scj>.scj-btn,.scj-now>.scj-btn{display:block;margin-top:12px}',
+            '.scj-btn.danger{margin-top:16px}',
+            '.scj-copy{flex:none;margin:0}',
+            '.scj-x{appearance:none;flex:none;display:inline-grid;place-items:center;border:0;border-radius:8px;min-width:28px;height:28px;padding:0 4px;margin:0;background:transparent;color:rgba(255,255,255,.75);font:inherit;font-weight:800;line-height:1;cursor:pointer}.scj-x:hover{background:rgba(255,255,255,.14);color:#fff}',
+            // Форма входа
+            '.scj-form{display:flex;flex-direction:column}.scj-form>.scj-btn{align-self:flex-start}',
+            '.scj-or{margin:12px 0 8px;font-size:12px;color:rgba(255,255,255,.55)}',
+            '.scj-line{display:flex;gap:8px;align-items:center}',
+            '.scj-input{flex:1;min-width:0;height:32px;border:0;border-radius:12px;padding:0 12px;background:rgba(255,255,255,.1);color:#fff;font:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}.scj-input::placeholder{color:rgba(255,255,255,.4)}',
+            // Списки: строки одной высоты, 8 px сверху и снизу, 12 px между колонками. Длинный список прокручивается сам,
+            // со своей полосой в правом зазоре панели (margin-right:-8px), и последняя строка не обрезается
+            '.scj-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}',
+            '.scj-scroll{max-height:232px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;margin-right:-8px}',
+            '.scj-item{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 0}',
+            '.scj-list>.scj-item+.scj-item{box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}',
+            '.scj-grow{flex:1;min-width:0}.scj-name,.scj-track{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scj-track{font-size:14px;font-weight:800}',
+            '.scj-av{flex:none;width:32px;height:32px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.14);font-weight:800}.scj-av img{width:100%;height:100%;object-fit:cover;display:block}',
+            // Участник: аватар, имя, «может управлять» с галочкой, ×. Подпись не переносится и не сжимает имя в ноль
+            '.scj-mini{flex:none;display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:11px;color:rgba(255,255,255,.7);cursor:pointer}',
+            '.scj-member .scj-x{margin-left:-4px}',
+            // Настройки: «подпись слева, галочка справа»
+            '.scj-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin:0;padding:0;cursor:pointer}.scj-row.off{opacity:.6;cursor:default}',
+            '.scj-list+.scj-row,.scj-list+.scj-scroll+.scj-row{margin-top:8px}',
+            '.scj-row .scj-grow{flex:1 1 auto}',
+            '.scj input[type=checkbox]{flex:none;width:16px;height:16px;margin:0;accent-color:#f50}',
+            // Очередь: обложка, текст, под ним «добавил …» с аватаркой; кнопки справа в узком столбце
+            '.scj-art{flex:none;width:40px;height:40px;border-radius:8px;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.14);font-weight:800}.scj-art img{width:100%;height:100%;object-fit:cover;display:block}',
+            '.scj-art.big{width:48px;height:48px;border-radius:12px}',
+            '.scj-now{margin-top:16px;padding:12px;border-radius:16px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}.scj-now .scj-label{margin-top:0}',
+            '.scj-nowrow{min-height:0;padding:0}.scj-qitem{align-items:flex-start}',
+            '.scj-by{display:flex;align-items:center;gap:4px;margin-top:4px;min-width:0;font-size:11px;color:rgba(255,255,255,.55)}',
+            '.scj-by .scj-av{width:16px;height:16px;font-size:9px}.scj-byname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+            '.scj-tools{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:60px;gap:4px}',
+            '.scj-empty{padding:12px;border-radius:12px;background:rgba(255,255,255,.05);text-align:center}.scj-emptytitle{font-size:13px;font-weight:800;margin-bottom:4px}',
+            '.scj-loading{margin:0;padding:12px;border-radius:12px;background:rgba(255,255,255,.06);font-size:13px;font-weight:700;animation:scj-pulse 1.4s ease-in-out infinite}',
+            '@keyframes scj-pulse{50%{opacity:.55}}',
             // Кнопка как все в баре: круглая иконка 32 px без подписи. Число участников: маленький бейдж на иконке, только пока джем идёт
             '.scj-chip{position:relative;display:inline-grid;place-items:center;flex:none;box-sizing:border-box;width:32px;height:32px;padding:0;border:0;border-radius:999px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);color:rgba(255,255,255,.75);font:inherit;cursor:pointer;align-self:center;transition:background-color .15s,color .15s,transform .15s}',
             '.scj-chip:hover{background:rgba(255,255,255,.12);color:#fff}.scj-chip:active{transform:scale(.9)}.scj-chip:focus-visible{outline:2px solid var(--sc2-accent,#fff);outline-offset:2px}',
             '.scj-chip svg{width:16px;height:16px;fill:currentColor;flex:none}.scj-chip.live{color:#fff;background:rgba(255,85,0,.22);box-shadow:inset 0 0 0 1px rgba(255,85,0,.5)}',
             '.scj-chip .scj-n{display:none;position:absolute;top:-3px;right:-3px;box-sizing:border-box;min-width:15px;height:15px;padding:0 4px;border-radius:999px;background:#f50;color:#fff;font-size:10px;font-weight:800;line-height:15px;text-align:center;white-space:nowrap;pointer-events:none}',
             '.scj-chip.live .scj-n{display:block}',
-            // Сетка панели: кнопки по левому краю, строки настроек «подпись слева, галочка справа» с одинаковыми отступами
-            '.scj>.scj-btn,.scj-now>.scj-btn{display:block;margin:8px 0 0}',
-            '.scj-row{justify-content:space-between;min-height:28px;margin-top:4px;padding:0 2px}.scj-row .scj-grow{flex:1 1 auto}',
-            '.scj-row input[type=checkbox],.scj-mini input[type=checkbox]{flex:none;width:16px;height:16px;margin:0}',
-            '.scj-mini{flex:none;white-space:nowrap}',
-            // Очередь: обложка, текст, под ним «добавил …» с аватаркой; кнопки справа в узком столбце, ничего не выпирает за 340 px
-            '.scj-art{flex:none;width:40px;height:40px;border-radius:8px;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.14);font-weight:800}.scj-art img{width:100%;height:100%;object-fit:cover;display:block}',
-            '.scj-art.big{width:48px;height:48px;border-radius:10px}',
-            '.scj-now{padding:10px;border-radius:14px;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}.scj-now .scj-label{margin-top:0}',
-            '.scj-nowrow{padding:0}.scj-qitem{align-items:flex-start;padding:6px 2px}',
-            '.scj-by{display:flex;align-items:center;gap:5px;margin-top:2px;min-width:0;font-size:11px;color:rgba(255,255,255,.55)}',
-            '.scj-by .scj-av{width:16px;height:16px;font-size:9px}.scj-byname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-            '.scj-tools{flex:none;display:flex;flex-wrap:wrap;justify-content:flex-end;max-width:62px;gap:2px}',
-            '.scj-empty{padding:12px;border-radius:12px;background:rgba(255,255,255,.05);text-align:center}.scj-emptytitle{font-size:13px;font-weight:800;margin-bottom:2px}',
-            '.scj-loading{margin:10px 0 4px;padding:12px;border-radius:12px;background:rgba(255,255,255,.06);font-size:13px;font-weight:700;animation:scj-pulse 1.4s ease-in-out infinite}',
-            '@keyframes scj-pulse{50%{opacity:.55}}',
-            '.scj-copy{margin:0;flex:none}.scj-codetext{min-width:0}',
-            '.scj-label{padding:0 2px}',
             '@media (prefers-reduced-motion:reduce){.scj{transition:none;transform:none}.scj-loading{animation:none}}',
             'html.scm-reduce .scj{transition:none;transform:none}',
         ].join('');

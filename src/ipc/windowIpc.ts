@@ -1,4 +1,4 @@
-// Окно и шапка: свернуть, развернуть, закрыть, «Назад», «Вперёд», обновление страницы, подсказки и настройки шапки
+// Окно и шапка: свернуть, развернуть, закрыть, «Назад», «Вперёд», обновление страницы, подсказки шапки и общий поиск
 import type { BrowserWindow } from 'electron';
 import type { IpcRegistry, MessageTarget, SenderCheck, Settings } from './ipcTypes';
 
@@ -11,8 +11,10 @@ export interface WindowIpcDeps {
     header(): MessageTarget | null;
     navigateBack(): void;
     headerTexts(): Record<string, string>;
-    /** Меню режимов оформления; точка в координатах окна, под кнопкой палитры */
-    showAppearanceMenu(anchor: { x: number; y: number }): void;
+    /** Общее поле шапки: поиск по сайту или волна по описанию */
+    search(text: string, mode: 'search' | 'wave'): void;
+    /** Esc в поле шапки: фокус возвращается странице сайта */
+    releaseFocus(): void;
 }
 
 export function registerWindowIpc(ipc: IpcRegistry, deps: WindowIpcDeps): void {
@@ -99,12 +101,17 @@ export function registerWindowIpc(ipc: IpcRegistry, deps: WindowIpcDeps): void {
         }
     });
 
-    // Кнопка палитры: меню режимов оформления; координаты приходят со страницы, поэтому проверяются
-    ipc.on('show-appearance-menu', (event, anchor: unknown) => {
+    // Enter в общем поле шапки: текст и режим приходят со страницы, поэтому проверяются
+    ipc.on('header-search', (event, payload: unknown) => {
         if (!isTrustedLocalSender(event)) return;
-        const { x, y } = (anchor && typeof anchor === 'object' ? anchor : {}) as Record<string, unknown>;
-        if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return;
-        deps.showAppearanceMenu({ x: Math.max(0, Math.min(x, 10000)), y: Math.max(0, Math.min(y, 200)) });
+        const { text, mode } = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+        if (typeof text !== 'string' || (mode !== 'search' && mode !== 'wave')) return;
+        const clean = text.replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (clean) deps.search(clean, mode);
+    });
+
+    ipc.on('header-release', (event) => {
+        if (isTrustedLocalSender(event)) deps.releaseFocus();
     });
 
     // Подсказки кнопок шапки на языке приложения
@@ -124,11 +131,5 @@ export function registerWindowIpc(ipc: IpcRegistry, deps: WindowIpcDeps): void {
     ipc.handle('get-minimize-to-tray', (event) => {
         if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
         return store.get('minimizeToTray', true);
-    });
-
-    // handle nav controls enabled setting
-    ipc.handle('get-navigation-controls-enabled', (event) => {
-        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
-        return store.get('navigationControlsEnabled', false);
     });
 }

@@ -98,6 +98,8 @@ export interface WaveFilter {
     /** «Не нравится» (с подтверждёнными копиями) и скрытые артисты: навсегда, в любом режиме */
     excludedTracks: Set<number>;
     excludedArtists: Set<number>;
+    /** Версии «Не нравится» по разбору названия (versionKey): та же песня на другой загрузке или канале тоже не возвращается */
+    excludedVersions?: Set<string>;
     /** «Скрыть другие версии»: семья по разбору названия и версии, которые в ней оставлены */
     excludedFamilies: Map<string, Set<string>>;
 }
@@ -110,14 +112,14 @@ export interface MenuTarget { kind: WaveLinkKind | 'genre'; url: string; artistU
 export interface WavePin { kind: 'playlist' | 'artist' | 'genre'; url: string; title: string }
 
 export type WaveTexts = Record<
-    | 'wave' | 'similar' | 'fresh' | 'anyGenre' | 'genreInput' | 'fromLikes' | 'hintSimilar' | 'hintFresh' | 'hintGenre' | 'hintGenres'
+    | 'wave' | 'similar' | 'fresh' | 'anyGenre' | 'noRu' | 'noRuHint' | 'genreInput' | 'fromLikes' | 'hintSimilar' | 'hintFresh' | 'hintGenre' | 'hintGenres'
     | 'idleSimilar' | 'idleSimilarAny' | 'idleFresh' | 'idleGenre' | 'whySimilar' | 'whyFresh' | 'whyNewArtist' | 'whyGenreFresh'
     | 'whyGenrePopular' | 'whyGenreSimilar' | 'loading' | 'emptyFresh' | 'emptyFreshGenre' | 'emptyGenre' | 'emptySimilar'
     | 'dropGenre' | 'toSimilar' | 'play' | 'pause' | 'clearGenre' | 'upFirst' | 'next' | 'like' | 'error' | 'retry' | 'unavailable'
     | 'whySeedTrack' | 'whyRestored' | 'whyArtistTrack' | 'whyMood' | 'seedTrack' | 'seedArtist' | 'seedPlaylist' | 'clearSeed' | 'emptySeed'
     | 'menuWaveTrack' | 'menuWaveArtist' | 'menuWavePlaylist' | 'menuDislike' | 'menuUndislike' | 'menuHideArtist' | 'menuShowArtist'
     | 'toastDisliked' | 'toastUndisliked' | 'toastHidden' | 'toastShown' | 'toastFailed' | 'toastNotSaved' | 'toastEmpty' | 'shake' | 'history'
-    | 'whyTasteArtist' | 'whyTasteTag' | 'more' | 'later' | 'menuUnmore' | 'menuUnlater' | 'toastMore' | 'toastUnmore' | 'toastLater'
+    | 'whyTasteArtist' | 'whyTasteTag' | 'repeat' | 'more' | 'later' | 'menuUnmore' | 'menuUnlater' | 'toastMore' | 'toastUnmore' | 'toastLater'
     | 'toastLaterArtist' | 'toastUnlater'
     | 'lang' | 'shelf' | 'shelfDaily' | 'shelfForgotten' | 'shelfEmpty' | 'shelfFailed' | 'tracksCount' | 'groupAnd' | 'whyDaily' | 'whyForgotten' | 'whyGroup' | 'whyVibe' | 'seedVibe'
     | 'seedDaily' | 'seedForgotten' | 'seedGroup' | 'seedTracks' | 'menuPick' | 'menuUnpick' | 'toastPicked' | 'toastUnpicked' | 'toastPickFull'
@@ -256,7 +258,7 @@ export interface Seed {
 /** Вид отметки из меню и блока: «Не нравится», скрытый артист, «Не сейчас» у трека и артиста, «Больше такого» */
 export type MarkKind = 'track' | 'artist' | 'later-track' | 'later-artist' | 'more';
 /** Отметка волны из main: «Не нравится», скрытый артист, «Не сейчас» до until */
-export interface Excluded { id: number; title: string; artist: string; url: string; until?: number }
+export interface Excluded { id: number; title: string; artist: string; url: string; until?: number; artistId?: number }
 
 /** Отсев кандидатов поколения по фильтрам и источник «похожий артист любимого» для журнала диагностики */
 export interface WaveFilterStats {

@@ -141,8 +141,8 @@ export function normalizeIsland(value: unknown): IslandSettings {
 export const ISLAND_SCALE: Record<IslandSize, number> = { small: 0.86, normal: 1, large: 1.18 };
 /** Окно острова: под раскрытую плашку с тенью, DIP при масштабе 1. Пустое место окна пропускает мышь насквозь */
 export const ISLAND_WINDOW = { width: 440, height: 220 } as const;
-/** Окно под раскрытую плашку с большой обложкой: 290 px с двумя строками песни (--eh в island.css) и 46 px под тень */
-export const ISLAND_WINDOW_COVER = { width: 460, height: 336 } as const;
+/** Окно под раскрытую плашку с большой обложкой: 268 px со строками песни (--eh в island.css) и 44 px под тень */
+export const ISLAND_WINDOW_COVER = { width: 460, height: 312 } as const;
 /** Поле от края экрана для положения слева и справа */
 const EDGE = 12;
 

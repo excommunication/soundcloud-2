@@ -1,4 +1,4 @@
-// Кладёт рядом со скомпилированным кодом статические файлы окон клиента и их общие токены: tsc их не переносит
+// Кладёт рядом со скомпилированным кодом статические файлы шапки, левой панели, панели настроек и истории, плюс общие токены окон: tsc их не переносит
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -12,7 +12,7 @@ for (const name of fs.readdirSync(updateSource)) {
     if (/\.(html|css|js)$/.test(name)) fs.copyFileSync(path.join(updateSource, name), path.join(updateTarget, name));
 }
 
-for (const folder of ['settings', 'history', 'tray', 'intro', 'island']) {
+for (const folder of ['settings', 'history', 'tray', 'intro', 'island', 'sidebar']) {
     const source = path.join(root, 'src', folder);
     const target = path.join(root, 'tsc', folder);
     fs.mkdirSync(target, { recursive: true });

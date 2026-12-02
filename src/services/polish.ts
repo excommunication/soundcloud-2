@@ -103,9 +103,14 @@ function playerBar(): string[] {
         `${BAR} .playControls__inner :has(.playbackTimeline__progressWrapper){position:static!important}`,
         `html body .playControls .playControls__elements>.playControls__timeline{flex:0 0 auto!important;min-width:0!important;width:auto!important}`,
         `${BAR} .playbackTimeline{display:flex!important;align-items:center;gap:6px;width:auto!important}`,
-        `${BAR} .playbackTimeline__progressWrapper{position:absolute!important;left:0!important;right:0!important;top:-8px!important;width:auto!important;height:16px!important;margin:0!important;z-index:6}`,
-        `${BAR} .playbackTimeline__progressBackground,${BAR} .playbackTimeline__progressBar{height:3px!important;margin-top:-1.5px!important;border-radius:0 999px 999px 0!important;transform-origin:50% 50%}`,
+        // Полоса лежит ровно на верхней кромке бара (2.15.15): линия 3 px начинается с линии рамки (top:-1px, рамка 1 px)
+        // и уходит в бар на 2 px, а не висит над ним. Зона попадания мышью (13 px) почти вся над баром и заходит в него
+        // ровно до низа линии, поэтому не перекрывает кнопку паузы. На наведении линия толстеет вверх (origin снизу),
+        // ручка стоит на линии над баром, тень у неё направлена вверх: в бар ничего не заходит
+        `${BAR} .playbackTimeline__progressWrapper{position:absolute!important;left:0!important;right:0!important;top:-11px!important;bottom:auto!important;width:auto!important;height:13px!important;margin:0!important;z-index:2}`,
+        `${BAR} .playbackTimeline__progressBackground,${BAR} .playbackTimeline__progressBar{top:auto!important;bottom:0!important;height:3px!important;margin:0!important;border-radius:0 999px 999px 0!important;transform-origin:50% 100%}`,
         `${BAR} .playbackTimeline__progressBackground{border-radius:0!important;background:rgba(255,255,255,.12)!important}`,
+        `${BAR} .playControls__inner .playbackTimeline__progressHandle{top:auto!important;bottom:0!important;width:10px!important;height:10px!important;margin:0 0 0 -5px!important;transform-origin:50% 100%;box-shadow:0 -1px 6px rgba(0,0,0,.55),0 0 0 1px color-mix(in srgb,${C1} 45%,transparent)!important}`,
         `${BAR} .playbackTimeline__progressWrapper:is(:hover,:focus-visible) .playbackTimeline__progressBackground,${BAR} .playbackTimeline__progressWrapper:is(:hover,:focus-visible) .playbackTimeline__progressBar,${BAR} .playbackTimeline.is-scrubbing :is(.playbackTimeline__progressBackground,.playbackTimeline__progressBar){scale:1 2}`,
         `${BAR} .playbackTimeline__timePassed,${BAR} .playbackTimeline__duration{min-width:0!important;width:auto!important;padding:0!important}`,
         // Кнопки справа: без колец и подложек, на наведении мягкая заливка; включённые цветом акцента на тихом круге
@@ -138,6 +143,50 @@ function volume(): string[] {
     ];
 }
 
+/** Одна шкала отступов для сеток библиотеки (2.15.15): «Обзор», лайки, «Недавно играло» (своя сетка wave/likes.ts) и
+ *  подписки. Раньше у каждой были свои числа: плитки сайта с отступами float, карточки 10 px из aurora, лайки 8/12 px,
+ *  история 14 px между карточками; заголовок секции, таблетка серии, «Вид» и «Фильтр» стояли на разной высоте */
+export const GRID = { gap: 16, pad: 8, padBottom: 12, min: 160, side: 16, sectionGap: 32 } as const;
+
+function libraryGrid(): string[] {
+    const S = 'html body .collectionSection';
+    const card = `${S} .playableTile,${S} .badgeList__item:not(:has(.playableTile)),html body .scl-rc`;
+    const list = `${S} ul:has(>li.badgeList__item)`;
+    const columns = `grid-template-columns:repeat(auto-fill,minmax(${GRID.min}px,1fr))`;
+    return [
+        `:root{--scg-gap:${GRID.gap}px;--scg-pad:${GRID.pad}px;--scg-pad-b:${GRID.padBottom}px;--scg-side:${GRID.side}px;--scg-r:var(--sc2-r3,16px);--scg-art-r:var(--sc2-r2,12px)}`,
+        // Секции: один шаг между ними
+        `${S}{margin:0 0 ${GRID.sectionGap}px!important}`,
+        // Заголовок секции одной строкой по центру: название, таблетка серии, справа «Вид» и «Фильтр». Float сайта
+        // и clearfix внутри строки не действуют, у всех одна высота и один зазор
+        `${S} .collectionSection__top{display:flex!important;align-items:center;flex-wrap:wrap;gap:8px 12px;min-height:36px;margin:0 0 12px!important}`,
+        `${S} .collectionSection__top::before,${S} .collectionSection__top::after{display:none!important}`,
+        `${S} .collectionSection__top>*{float:none!important;margin-top:0!important;margin-bottom:0!important}`,
+        `${S} .collectionSection__top :is(.collectionSection__title,.collectionSection__subHeading,.collectionSection__heading){margin:0!important;line-height:28px!important}`,
+        `${S} .collectionSection__top>.scl-streak{margin-left:0!important}`,
+        `${S} .collectionSection__top>:not(.collectionSection__title,.collectionSection__subHeading,.collectionSection__heading,.scl-streak):last-child{margin-left:auto!important}`,
+        `${S} .collectionSection__top :is(.g-tabs,.collectionNav){margin:0!important;padding:0!important}`,
+        `${S} .collectionSection__top input:not([type="checkbox"]):not([type="radio"]){height:32px!important;box-sizing:border-box!important;border-radius:999px!important;padding:0 14px!important;margin:0!important}`,
+        // Сетка плиток сайта: те же колонки и зазор, что у своей истории; плитки без своих отступов float
+        `${list}{display:grid!important;${columns};gap:var(--scg-gap)!important;margin:0!important;padding:0!important;list-style:none!important}`,
+        `${list}::before,${list}::after{display:none!important}`,
+        // В обзоре библиотеки у сайта по одному ряду на секцию: лишние плитки не переносятся вторым рядом. Отступ сверху
+        // оставляет место подъёму карточки на наведении, иначе его срезает overflow
+        `html[data-sc-library] body .collectionSection ul:has(>li.badgeList__item){grid-template-rows:auto;grid-auto-rows:0;row-gap:0!important;overflow:hidden;padding-top:6px!important;margin-top:-6px!important}`,
+        `${S} li.badgeList__item{float:none!important;width:auto!important;min-width:0!important;margin:0!important;height:auto!important}`,
+        `${S} .playableTile{width:auto!important}`,
+        // Карточка одна на все сетки: отступ, скругление, подложка и кромка
+        `${card}{box-sizing:border-box;padding:var(--scg-pad) var(--scg-pad) var(--scg-pad-b)!important;border-radius:var(--scg-r)!important;` +
+            `background:var(--sc2-surface-1,rgba(255,255,255,.05))!important;box-shadow:inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.08))!important}`,
+        `${S} .playableTile:hover,${S} .badgeList__item:not(:has(.playableTile)):hover,html body .scl-rc:is(:hover,:focus-within){background:var(--sc2-surface-2,rgba(255,255,255,.09))!important}`,
+        `${S} :is(.playableTile__artwork,.playableTile__artwork .sc-artwork),html body .scl-rc-art{border-radius:var(--scg-art-r)!important}`,
+        `${S} .playableTile__description,html body .scl-rc-title{margin-top:10px!important}`,
+        // Своя история: те же колонки и зазор, левая кромка как у заголовка секции
+        `html body .scl-recent{${columns};gap:var(--scg-gap)!important;margin:0 var(--scg-side) 12px!important}`,
+        `html body .scl-rc-all{margin:0 0 0 var(--scg-side)!important}`,
+    ];
+}
+
 function motionGuards(): string[] {
     // Плитки стоят на месте; у полос и ручек только мгновенная смена вместо перехода (их положение задаёт сайт)
     const lifted = [`${W} .scw-tile[data-track]`, `${W} .scw-tile[data-fork]`, `${W} .scw-tile .scw-img`, `${W} .scw-tile img`];
@@ -152,5 +201,5 @@ function motionGuards(): string[] {
 
 /** Стили полировки «Сцена» одной строкой: дописываются в конец appearanceCss */
 export function polishCss(options: { hoverMotion: boolean } = { hoverMotion: true }): string {
-    return [...hero(), ...upNext(options.hoverMotion), ...playerBar(), ...volume(), ...motionGuards()].join('\n');
+    return [...hero(), ...upNext(options.hoverMotion), ...playerBar(), ...volume(), ...libraryGrid(), ...motionGuards()].join('\n');
 }

@@ -18,7 +18,7 @@ export interface DynamicIslandDeps {
     /** Новогодняя тема сейчас: в острове идёт снег */
     winter(): boolean;
     reduceMotion(): boolean;
-    command(name: 'toggle' | 'next' | 'previous' | 'like'): void;
+    command(name: 'toggle' | 'next' | 'previous' | 'like' | 'repeat'): void;
     /** Громкость страницы: число 0..1 ставит, 'mute' переключает звук, без значения просто читает; -1, если не вышло */
     volume(value?: number | 'mute'): Promise<number>;
     /** Перемотать играющий трек на долю 0..1 */
@@ -37,11 +37,13 @@ export interface DynamicIslandDeps {
     shaped: boolean;
 }
 
-type MenuEntry = { id: string; label: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean } | { separator: true };
+type MenuEntry = { id: string; label: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean } | { separator: true } | { slider: 'volume'; label: string; value?: number };
 /** Размеры меню в px окна: должны совпадать с islandMenu.css */
 const MENU_WIDTH = 272;
 const MENU_ROW = 36;
 const MENU_SEPARATOR = 13;
+/** Строка громкости в меню: значок, ползунок и проценты */
+const MENU_SLIDER = 44;
 const MENU_INSET = 6;
 const MENU_RADIUS = 14;
 /** Поле под тень вокруг меню, пока окно прозрачное */
@@ -93,6 +95,7 @@ export class DynamicIsland {
     };
     private menuWindow: BrowserWindow | null = null;
     private menuOpenedAt = 0;
+    private menuClosedAt = 0;
     /** Плашка внутри окна (DIP): для «сквозного» режима и проверки курсора */
     private shapeRect: { x: number; y: number; width: number; height: number } | null = null;
     /** Нажатие на плашке: main сам следит за кнопкой мыши и начинает или кончает перетаскивание */
@@ -102,6 +105,8 @@ export class DynamicIsland {
     /** Курсор над свёрнутой плашкой, но ещё не остановился: окно полупрозрачное и пропускает клики насквозь */
     private ghost: ReturnType<typeof setInterval> | null = null;
     private watched: BrowserWindow | null = null;
+    /** Страница последней сказала «курсор над плашкой» (island:hover true) */
+    private pageHovered = false;
     private drag: { timer: ReturnType<typeof setInterval>; until: number; cursor: Electron.Point; from: Rectangle } | null = null;
 
     constructor(private readonly deps: DynamicIslandDeps, settings: IslandSettings) {
@@ -111,7 +116,6 @@ export class DynamicIsland {
         ipcMain.removeAllListeners('island:hover');
         ipcMain.removeAllListeners('island:drag');
         ipcMain.removeAllListeners('island:shape');
-        ipcMain.removeHandler('island:volume');
         ipcMain.removeAllListeners('island:seek');
         ipcMain.on('island:seek', (event, fraction: unknown) => {
             if (this.owns(event.sender) && typeof fraction === 'number' && Number.isFinite(fraction)) this.deps.seek(Math.max(0, Math.min(1, fraction)));
@@ -131,18 +135,23 @@ export class DynamicIsland {
             const scaled = { x: (x as number) * zoom, y: (y as number) * zoom, width: (width as number) * zoom, height: (height as number) * zoom };
             this.shapeRect = scaled;
             if (this.deps.shaped) this.window!.setShape(roundedShape(scaled, (radius as number) * zoom));
+            else this.catchResting();
         });
+        ipcMain.handle('island:state', (event) => (this.owns(event.sender) ? this.state() : null));
+        // Громкость прямо в раскрытой плашке: без аргумента читает, число 0..1 ставит, 'mute' переключает звук
+        ipcMain.removeHandler('island:volume');
         ipcMain.handle('island:volume', (event, value: unknown) => {
             if (!this.owns(event.sender)) return -1;
             const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
-            return this.deps.volume(next);
+            return this.deps.volume(next).catch(() => -1);
         });
-        ipcMain.handle('island:state', (event) => (this.owns(event.sender) ? this.state() : null));
         ipcMain.on('island:hover', (event, inside: unknown) => {
             if (!this.owns(event.sender)) return;
+            const was = this.pageHovered;
+            this.pageHovered = inside === true;
             if (inside === 'ghost') return this.startGhost();
             if (this.deps.shaped) {
-                if (inside !== true) this.raise();
+                if (inside !== true || !was) this.raise();
                 return;
             }
             // Над плашкой окно ловит мышь, вне её пропускает насквозь, но продолжает слышать движение
@@ -154,6 +163,10 @@ export class DynamicIsland {
                     this.window!.setOpacity(1);
                 }
                 this.window!.setIgnoreMouseEvents(false);
+                // Курсор пришёл на плашку: она должна быть самой верхней, иначе клик достаётся окну «поверх всех»,
+                // которое Windows успела поставить над ней (верх восстанавливался только уходом курсора или меню).
+                // Страница повторяет «над плашкой» раз в 300 мс, пока мышь движется: поднимать только на входе
+                if (!was) this.raise();
             } else {
                 this.window!.setIgnoreMouseEvents(true, { forward: true });
                 this.raise();
@@ -162,13 +175,14 @@ export class DynamicIsland {
         ipcMain.on('island:act', (event, act: unknown) => {
             if (!this.owns(event.sender) || typeof act !== 'string') return;
             switch (act) {
-                case 'toggle': case 'next': case 'previous': case 'like':
+                case 'toggle': case 'next': case 'previous': case 'like': case 'repeat':
                     this.deps.command(act);
                     return;
                 case 'open': this.deps.open(); return;
                 case 'menu': this.menu(); return;
                 case 'hide': this.hideUntilNext(); return;
                 case 'lyrics': this.cycleLyrics(); return;
+                case 'cover': this.toggleCover(); return;
                 case 'ready':
                     this.ready = true;
                     this.push();
@@ -189,7 +203,7 @@ export class DynamicIsland {
     private state(): object {
         const track = this.deps.track();
         return {
-            track: { title: track.title, author: track.author, artwork: track.artwork, artworkLarge: track.artwork ? largeArtwork(track.artwork) : '', isPlaying: track.isPlaying, isLiked: track.isLiked, elapsed: track.elapsed, duration: track.duration },
+            track: { title: track.title, author: track.author, artwork: track.artwork, artworkLarge: track.artwork ? largeArtwork(track.artwork) : '', isPlaying: track.isPlaying, isLiked: track.isLiked, isRepeat: track.isRepeat === true, elapsed: track.elapsed, duration: track.duration },
             settings: { position: this.settings.position, look: this.settings.look, color: this.settings.color, color2: this.settings.color2, opacity: this.settings.opacity, expandOnHover: this.settings.expandOnHover, showTitle: this.settings.showTitle, showLyrics: this.settings.showLyrics, lyricsStyle: this.settings.lyricsStyle, layout: this.settings.layout },
             lyrics: this.settings.layout === 'cover' && this.settings.showLyrics ? this.lyricLines : [],
             shaped: this.deps.shaped,
@@ -250,6 +264,14 @@ export class DynamicIsland {
     }
 
     /** Кнопка на плашке перебирает по кругу: поверх обложки → строкой под названием → выключен → поверх обложки */
+    private toggleCover(): void {
+        this.settings = { ...this.settings, layout: this.settings.layout === 'cover' ? 'classic' : 'cover' };
+        this.deps.save(this.settings);
+        this.place();
+        this.ensureLyrics();
+        this.push();
+    }
+
     private cycleLyrics(): void {
         const { showLyrics, lyricsStyle } = this.settings;
         if (!showLyrics) this.setLyrics({ showLyrics: true, lyricsStyle: 'over' });
@@ -470,6 +492,19 @@ export class DynamicIsland {
         }, GHOST_STEP_MS);
     }
 
+    /** Плашка выросла (новый трек, клик) под неподвижным курсором: окно ещё сквозное, а страница без движения мыши
+     *  не узнает, что курсор над ней, и первый клик ушёл бы окну под островом. Проверяем курсор сами */
+    private catchResting(): void {
+        if (this.pageHovered || this.ghost || this.drag || !this.window || this.window.isDestroyed() || !this.window.isVisible()) return;
+        if (!this.cursorOnIsland(screen.getCursorScreenPoint())) return;
+        // Как будто курсор постоял на плашке в «призраке»: окно ловит мышь, страница считает его над собой
+        // (и потом сама скажет, когда он уйдёт, вернув окну сквозной режим)
+        this.pageHovered = true;
+        this.window.setIgnoreMouseEvents(false);
+        this.send('island:wake');
+        this.raise();
+    }
+
     private stopGhost(wake: boolean): void {
         if (!this.ghost) return;
         clearInterval(this.ghost);
@@ -478,8 +513,9 @@ export class DynamicIsland {
         this.window.setOpacity(1);
         if (wake || this.deps.shaped) this.window.setIgnoreMouseEvents(false);
         else this.window.setIgnoreMouseEvents(true, { forward: true });
+        this.pageHovered = wake;
         this.send(wake ? 'island:wake' : 'island:sleep');
-        if (!wake) this.raise();
+        this.raise();
     }
 
     // Нажатие: кнопку мыши main проверяет сам (GetAsyncKeyState). Сдвиг на 5 px начинает перетаскивание, отпускание
@@ -559,6 +595,49 @@ export class DynamicIsland {
         this.place();
     }
 
+    /** «Переместить остров» из меню: плашка серединой встаёт под курсор и едет за ним без зажатой кнопки,
+     *  следующее нажатие ставит её (место запоминается так же, как после перетаскивания). Клик ловит сама плашка:
+     *  она под курсором, поэтому он не уходит в окно под ней. Кнопку мыши main читает сам, как и при перетаскивании */
+    private moveByCursor(): void {
+        if (!this.window || this.window.isDestroyed() || this.drag) return;
+        this.stopPress();
+        const token = ++this.pressToken;
+        void this.loadBridge().then((bridge) => {
+            const window = this.window;
+            if (!bridge || !window || window.isDestroyed() || token !== this.pressToken || this.drag || this.disposed) return;
+            const down = (): boolean => {
+                try {
+                    return bridge.primaryButtonDown();
+                } catch {
+                    return false;
+                }
+            };
+            this.stopGhost(false);
+            window.setIgnoreMouseEvents(false);
+            this.pageHovered = true;
+            this.send('island:drag-state', true);
+            // Кнопка ещё зажата после клика по пункту меню: ставить плашку можно только новым нажатием
+            let released = !down();
+            const from = window.getBounds();
+            const drag = { until: Date.now() + DRAG_LIMIT_MS, cursor: screen.getCursorScreenPoint(), from, timer: setInterval(() => {
+                if (window.isDestroyed() || Date.now() > drag.until) return finish();
+                const pressed = down();
+                if (!pressed) released = true;
+                else if (released) return finish();
+                const cursor = screen.getCursorScreenPoint();
+                // Плашка свёрнута, пока едет; до её первого замера — середина свёрнутой у верха окна
+                const plate = this.shapeRect ?? { x: from.width / 2 - 150, y: 0, width: 300, height: 48 };
+                window.setBounds({ x: Math.round(cursor.x - plate.x - plate.width / 2), y: Math.round(cursor.y - plate.y - plate.height / 2), width: from.width, height: from.height });
+            }, DRAG_STEP_MS) };
+            const finish = (): void => {
+                if (this.drag !== drag) return;
+                this.endDrag();
+                this.send('island:drag-state', false);
+            };
+            this.drag = drag;
+        });
+    }
+
     /** «Вернуть на место»: из меню плашки и из F1 */
     public resetPlace(): void {
         if (!this.settings.place) return;
@@ -626,10 +705,16 @@ export class DynamicIsland {
             { id: 'previous', label: en ? 'Previous track' : 'Предыдущий трек' },
             { id: 'next', label: en ? 'Next track' : 'Следующий трек' },
             { id: 'like', icon: track.isLiked ? 'liked' : 'like', label: track.isLiked ? (en ? 'Remove like' : 'Убрать лайк') : (en ? 'Like' : 'Нравится') },
+            // Повтор и громкость ушли с плашки (на ней пять кнопок, как у острова iPhone): теперь они здесь
+            { id: 'repeat', label: en ? 'Repeat track' : 'Повтор трека', checked: track.isRepeat === true },
+            { separator: true },
+            { slider: 'volume', label: en ? 'Volume' : 'Громкость' },
             { separator: true },
             { id: 'open', label: en ? 'Open SoundCloud 2' : 'Открыть SoundCloud 2' },
             { id: 'copy', label: en ? 'Copy track link' : 'Копировать ссылку', disabled: !track.url },
             { id: 'hide', label: en ? 'Hide until next track' : 'Скрыть до следующего трека' },
+            // Перетаскивание мышью Windows иногда не начинает (нажатие на окно без фокуса съедается): тут оно работает всегда
+            { id: 'move', label: en ? 'Move island' : 'Переместить остров' },
             ...(this.settings.place ? [{ id: 'reset', label: en ? 'Move back to default spot' : 'Вернуть на место' }] : []),
             { separator: true },
             { id: 'cover', label: en ? 'Big cover' : 'Большая обложка', checked: this.settings.layout === 'cover' },
@@ -647,23 +732,20 @@ export class DynamicIsland {
 
     private runMenu(id: string): void {
         switch (id) {
-            case 'toggle': case 'next': case 'previous': case 'like': this.deps.command(id); return;
+            case 'toggle': case 'next': case 'previous': case 'like': case 'repeat': this.deps.command(id); return;
             case 'open': this.deps.open(); return;
             case 'hide': this.hideUntilNext(); return;
             case 'lyrics': this.toggleLyrics(); return;
             case 'lyrics-over': this.setLyrics({ lyricsStyle: this.settings.lyricsStyle === 'over' ? 'line' : 'over' }); return;
             case 'reset': this.resetPlace(); return;
+            case 'move': this.moveByCursor(); return;
             case 'copy': {
                 const url = this.deps.track().url;
                 if (url) clipboard.writeText(url);
                 return;
             }
             case 'cover':
-                this.settings = { ...this.settings, layout: this.settings.layout === 'cover' ? 'classic' : 'cover' };
-                this.deps.save(this.settings);
-                this.place();
-                this.ensureLyrics();
-                this.push();
+                this.toggleCover();
                 return;
             case 'fullscreen':
                 this.settings = { ...this.settings, hideFullscreen: !this.settings.hideFullscreen };
@@ -682,6 +764,7 @@ export class DynamicIsland {
     private closeMenu(): void {
         const menu = this.menuWindow;
         this.menuWindow = null;
+        if (menu && !menu.isDestroyed()) this.menuClosedAt = Date.now();
         // Уничтожать окно прямо в его же событии (blur) или в ответе на его IPC нельзя: Electron от этого падал вместе
         // с клиентом (правый клик по «⋯» открывал второе меню, пока первое закрывалось). Сначала спрятать, закрыть следующим тиком
         if (menu && !menu.isDestroyed()) {
@@ -699,13 +782,16 @@ export class DynamicIsland {
         if (!this.window || this.window.isDestroyed()) return;
         // Правый клик и клик по «⋯» почти одновременно: второе меню поверх первого не открываем
         if (Date.now() - this.menuOpenedAt < 350) return;
+        // Второй клик по «⋯» закрывает меню. Плашка не берёт фокус, поэтому меню само не закрывается, пока жмут по ней.
+        // Если же оно только что закрылось по потере фокуса (тем же кликом), второй раз не открываем
+        if (this.menuWindow && !this.menuWindow.isDestroyed()) return this.closeMenu();
+        if (Date.now() - this.menuClosedAt < 250) return;
         this.menuOpenedAt = Date.now();
-        this.closeMenu();
         const items = this.menuItems();
         const shaped = this.deps.shaped;
         const pad = shaped ? 0 : MENU_PAD;
         const width = MENU_WIDTH;
-        const height = items.reduce((total, item) => total + ('separator' in item ? MENU_SEPARATOR : MENU_ROW), MENU_INSET * 2);
+        const height = items.reduce((total, item) => total + ('separator' in item ? MENU_SEPARATOR : 'slider' in item ? MENU_SLIDER : MENU_ROW), MENU_INSET * 2);
         const cursor = screen.getCursorScreenPoint();
         const area = screen.getDisplayNearestPoint(cursor).workArea;
         // Меню встаёт под плашкой, правым краем у курсора («⋯» справа), и не заходит на неё: раньше оно открывалось
@@ -728,8 +814,20 @@ export class DynamicIsland {
         if (shaped) menu.setShape(roundedShape({ x: 0, y: 0, width, height }, MENU_RADIUS));
         menu.webContents.setZoomFactor(1);
         ipcMain.removeHandler('island-menu:items');
+        ipcMain.removeHandler('island-menu:volume');
         ipcMain.removeAllListeners('island-menu:pick');
-        ipcMain.handle('island-menu:items', (event) => (this.menuWindow && event.sender === this.menuWindow.webContents ? { items, shaped } : null));
+        // Громкость читается со страницы при открытии меню; не вышло (-1) — строка видна, но неактивна
+        ipcMain.handle('island-menu:items', async (event) => {
+            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return null;
+            const level = await this.deps.volume().catch(() => -1);
+            return { items: items.map((item) => ('slider' in item ? { ...item, value: level } : item)), shaped };
+        });
+        // Ползунок громкости в меню: число 0..1 ставит, 'mute' переключает звук; меню при этом не закрывается
+        ipcMain.handle('island-menu:volume', (event, value: unknown) => {
+            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return -1;
+            const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+            return this.deps.volume(next);
+        });
         ipcMain.on('island-menu:pick', (event, id: unknown) => {
             if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return;
             this.closeMenu();
@@ -761,6 +859,7 @@ export class DynamicIsland {
         this.ghost = null;
         this.closeMenu();
         ipcMain.removeHandler('island-menu:items');
+        ipcMain.removeHandler('island-menu:volume');
         ipcMain.removeAllListeners('island-menu:pick');
         if (this.pauseTimer) clearTimeout(this.pauseTimer);
         if (this.beatsOn) this.deps.beats(false);
@@ -774,9 +873,9 @@ export class DynamicIsland {
             this.watched.off('moved', this.onMainMoved);
         }
         ipcMain.removeHandler('island:state');
+        ipcMain.removeHandler('island:volume');
         ipcMain.removeAllListeners('island:act');
         ipcMain.removeAllListeners('island:hover');
-        ipcMain.removeHandler('island:volume');
         if (this.window && !this.window.isDestroyed()) this.window.destroy();
         this.window = null;
     }

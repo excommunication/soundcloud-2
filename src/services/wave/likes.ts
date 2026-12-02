@@ -167,7 +167,7 @@ export function installLikes(core: LikesCore): LikesSection {
             // Серия: спокойная таблетка в тон интерфейсу. Тонкая кромка, приглушённый фон, однотонный огонёк без свечения.
             // Огонёк контуром, пока сегодня лайка нет (серый у погасшей серии, оранжевый у ждущей), залитый, когда сегодня
             // лайк есть; неделя и больше отличается только лёгким оранжевым оттенком кромки и фона
-            '.scl-streak{display:inline-flex;align-items:center;gap:6px;height:28px;margin-left:14px;padding:0 11px 0 9px;border-radius:999px;cursor:default;white-space:nowrap;' +
+            '.scl-streak{display:inline-flex;align-items:center;gap:6px;height:28px;margin-left:12px;padding:0 11px 0 9px;border-radius:999px;cursor:default;white-space:nowrap;' +
             'font-family:inherit;font-size:13px;font-weight:600;line-height:28px;color:#fff;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);' +
             'vertical-align:middle;transition:background-color .2s ease,box-shadow .2s ease}' +
             '.scl-streak:hover{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}' +
@@ -181,10 +181,10 @@ export function installLikes(core: LikesCore): LikesSection {
             '.scl-streak.scl-cold .scl-flame{color:rgba(255,255,255,.4)}.scl-streak.scl-cold b{color:rgba(255,255,255,.72)}' +
             // История прослушивания в обзоре: свой список вместо плиток сайта, плотная сетка на всю ширину
             '.scl-recent-on>:not(.scl-recent):not(.scl-rc-all):has(.playableTile,.badgeList__item,.sc-artwork){display:none!important}' +
-            '.scl-recent{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px;margin:4px 16px 6px}' +
-            '.scl-rc{min-width:0;padding:8px 8px 10px;border-radius:var(--sc2-r3,16px);background:var(--sc2-surface-1,rgba(255,255,255,.05));box-shadow:inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.08));' +
+            '.scl-recent{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;margin:0 16px 12px}' +
+            '.scl-rc{min-width:0;padding:8px 8px 12px;border-radius:var(--sc2-r3,16px);background:var(--sc2-surface-1,rgba(255,255,255,.05));box-shadow:inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.08));' +
             'transition:background-color var(--sc2-mid,240ms) var(--sc2-ease,ease),transform var(--sc2-mid,240ms) var(--sc2-ease,ease)}' +
-            '.scl-rc:hover,.scl-rc:focus-within{background:var(--sc2-surface-2,rgba(255,255,255,.09));transform:translateY(-3px)}' +
+            '.scl-rc:hover,.scl-rc:focus-within{background:var(--sc2-surface-2,rgba(255,255,255,.09));transform:translateY(-4px)}' +
             '.scl-rc-art{position:relative;aspect-ratio:1;border-radius:var(--sc2-r2,12px);background:rgba(255,255,255,.06) center/cover no-repeat;cursor:pointer;overflow:hidden}' +
             '.scl-rc-play{position:absolute;right:8px;bottom:8px;width:40px;height:40px;display:grid;place-items:center;padding:0;border:0;border-radius:999px;cursor:pointer;color:#0b0c10;background:#fff;' +
             'box-shadow:0 8px 22px -8px rgba(0,0,0,.8);opacity:0;transform:translateY(6px) scale(.9);transition:opacity var(--sc2-fast,140ms) ease,transform var(--sc2-mid,240ms) var(--sc2-ease,ease)}' +
@@ -192,10 +192,10 @@ export function installLikes(core: LikesCore): LikesSection {
             '.scl-rc:hover .scl-rc-play,.scl-rc:focus-within .scl-rc-play{opacity:1;transform:none}.scl-rc-play:focus-visible{outline:2px solid var(--sc2-accent,#fff);outline-offset:2px}' +
             '.scl-rc-when{position:absolute;left:6px;top:6px;height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:20px;color:#fff;background:rgba(10,12,18,.55);' +
             'backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}' +
-            '.scl-rc-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:9px;padding:0 2px;font-size:13px;line-height:17px;font-weight:600;color:var(--sc2-text,#fff)!important;text-decoration:none!important}' +
+            '.scl-rc-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:10px;padding:0 2px;font-size:13px;line-height:17px;font-weight:600;color:var(--sc2-text,#fff)!important;text-decoration:none!important}' +
             '.scl-rc-artist{margin-top:2px;padding:0 2px;font-size:12px;line-height:16px;color:var(--sc2-text-3,rgba(255,255,255,.55));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
             // Отступ 16px как у секций сайта (sc-px-2x): иначе сетка и кнопка торчали левее заголовка «Лайки» и его плиток
-            '.scl-rc-all{display:inline-block;margin:4px 0 0 16px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--sc2-text-2,rgba(255,255,255,.72))!important;text-decoration:none!important;background:var(--sc2-surface-1,rgba(255,255,255,.05))}' +
+            '.scl-rc-all{display:inline-block;margin:0 0 0 16px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;color:var(--sc2-text-2,rgba(255,255,255,.72))!important;text-decoration:none!important;background:var(--sc2-surface-1,rgba(255,255,255,.05))}' +
             '.scl-rc-all:hover{background:var(--sc2-surface-2,rgba(255,255,255,.09));color:#fff!important}' +
             '@media (hover:none){.scl-rc-play{opacity:1;transform:none}}@media (prefers-reduced-motion:reduce){.scl-rc,.scl-rc-play{transition:none!important;transform:none!important}}' +
             // В заголовке «Моей волны»: в строку с названием, по его высоте
@@ -309,6 +309,9 @@ export function installLikes(core: LikesCore): LikesSection {
         at: number;
     }
     let recent: RecentTrack[] | null = null;
+    // Список из прошлого захода: показывается сразу, пока свежий в пути, чтобы секция не стояла пустой
+    let recentStale = false;
+    let recentFailed = false;
     let recentLoading = false;
     let wasOnOverview = false;
     const RECENT_LIMIT = 12;
@@ -323,7 +326,7 @@ export function installLikes(core: LikesCore): LikesSection {
         return ru ? days + ' дн. назад' : days + ' d ago';
     };
     async function loadRecent(): Promise<void> {
-        if (recentLoading || recent || core.disposed()) return;
+        if (recentLoading || (recent && !recentStale) || recentFailed || core.disposed()) return;
         recentLoading = true;
         try {
             const body = (await core.history(40)) as { collection?: unknown } | null;
@@ -347,10 +350,15 @@ export function installLikes(core: LikesCore): LikesSection {
                 });
                 if (out.length >= RECENT_LIMIT) break;
             }
+            const changed = !recent || recent.map((item) => item.path + item.at).join() !== out.map((item) => item.path + item.at).join();
             recent = out;
+            recentStale = false;
+            if (changed) for (const node of document.querySelectorAll('.scl-recent, .scl-rc-all')) node.remove();
             schedule();
         } catch {
-            // истории нет: остаётся то, что показал сайт
+            // истории нет: остаётся то, что показал сайт (ранние правила его больше не прячут)
+            recentFailed = !recent;
+            schedule();
         } finally {
             recentLoading = false;
         }
@@ -367,12 +375,18 @@ export function installLikes(core: LikesCore): LikesSection {
     function paintRecent(): void {
         const onOverview = /^\/you\/library\/?$/.test(location.pathname) || /^\/you\/?$/.test(location.pathname);
         // Новый заход в обзор: история перечитывается, там могли появиться новые треки
-        if (onOverview && !wasOnOverview) recent = null;
+        if (onOverview && !wasOnOverview) {
+            recentStale = !!recent;
+            recentFailed = false;
+        }
         wasOnOverview = onOverview;
         if (!onOverview) return;
         const section = recentSection();
         if (!section) return;
         void loadRecent();
+        // Своей истории не будет: родная секция сайта показывается сразу, без ожидания запасного таймера ранних правил
+        const giveUp = (recentFailed && !recent) || (!!recent && !recent.length && !recentStale);
+        section.classList.toggle('scl-recent-off', giveUp);
         if (!recent || !recent.length || section.querySelector('.scl-recent')) return;
         ensureStyle();
         section.classList.add('scl-recent-on');
@@ -478,6 +492,8 @@ export function installLikes(core: LikesCore): LikesSection {
     }
     function schedule(): void {
         if (frame) return;
+        // Обзор библиотеки без своей сетки: секция «Недавно играло» спрятана ранними правилами, рисуется сразу
+        const waiting = /^\/you(\/library)?\/?$/.test(location.pathname) && !document.querySelector('.scl-recent');
         frame = window.setTimeout(() => {
             frame = 0;
             try {
@@ -485,7 +501,7 @@ export function installLikes(core: LikesCore): LikesSection {
             } catch (error) {
                 console.warn('Даты лайков: не вышло', error);
             }
-        }, 250);
+        }, waiting ? 16 : 250);
     }
     // Даты лайков сайт на странице не показывает: свои страницы track_likes запрашиваются через его же api, по 200 штук, до 1000
     async function load(fresh = false): Promise<void> {
@@ -527,7 +543,8 @@ export function installLikes(core: LikesCore): LikesSection {
             observer.disconnect();
             clearTimeout(frame);
             for (const node of document.querySelectorAll('.scl-chip, .scl-badge, .scl-unlike, .scl-streak, .scl-recent, .scl-rc-all')) node.remove();
-            for (const node of document.querySelectorAll('.scl-recent-on')) node.classList.remove('scl-recent-on');
+            // Своей сетки больше нет: родная секция сайта сразу видна, ранние правила её не прячут
+            for (const node of document.querySelectorAll('.scl-recent-on')) node.classList.replace('scl-recent-on', 'scl-recent-off');
             for (const node of document.querySelectorAll('.scl-gone')) node.classList.remove('scl-gone');
             document.documentElement.classList.remove(PAGE, LIB);
             document.getElementById(STYLE_ID)?.remove();

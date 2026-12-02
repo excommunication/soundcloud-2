@@ -114,9 +114,11 @@ export function authStepUrl(value: string): string {
     } catch { return 'invalid'; }
 }
 
-/** Разрешения страницы сайта: ключи DRM и (только под защитой взвода записи в main) захват окна */
+const ALLOWED_PERMISSIONS = new Set(['mediaKeySystem', 'display-capture', 'clipboard-sanitized-write']);
+
+/** Разрешения страницы сайта: ключи DRM, запись в буфер и (только под защитой взвода записи в main) захват окна */
 export function isAllowedPermission(permission: string, origin: string): boolean {
-    return (permission === 'mediaKeySystem' || permission === 'display-capture') && isSoundCloudUrl(origin);
+    return ALLOWED_PERMISSIONS.has(permission) && isSoundCloudUrl(origin);
 }
 
 /** Политика страницы SoundCloud без media-src для потоков YouTube: аудио полного трека (Go+) иначе блокировалось бы.

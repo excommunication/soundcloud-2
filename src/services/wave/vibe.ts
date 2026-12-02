@@ -1,9 +1,12 @@
-// «Настроить волну»: строка над блоком волны. Человек пишет, что хочет услышать, main разбирает запрос (модель или
+// «Настроить волну»: человек пишет, что хочет услышать, в общем поле шапки (режим «Волна»), main разбирает запрос (модель или
 // локальный словарь) и ищет актуальные треки в интернете (Deezer), раздел находит их на SoundCloud, ранжирует (vibeRank)
 // и подстраивает волну: найденное идёт через один с похожим, а не отдельным списком.
-// Там же переключатель «Без русского». Раздел страницы волны: installVibe уходит на страницу текстом вместе с волной
+// Длинной строки ввода на странице больше нет: запрос приходит через window.__scVibeRun. Здесь остались ход разбора (четыре шага)
+// и карточка «Волна настроена» со списком найденного; «Без RU» переехал в ряд управления самой волны.
+// Раздел страницы волны: installVibe уходит на страницу текстом вместе с волной
 // (pageHelpers в wave.ts) и зовёт помощников по голому имени, поэтому импорт через пространство имён и разбор в константы.
-// Строка живёт отдельным узлом #sc-vibe перед #sc-wave: render() волны пересобирает свою секцию целиком и сбрасывал бы ввод
+// Ход и карточка живут отдельным узлом #sc-vibe перед #sc-wave: render() волны пересобирает свою секцию целиком и стёр бы их.
+// Пока показывать нечего, узел скрыт и места не занимает
 import * as waveVibe from '../waveVibe';
 import * as waveGenres from '../waveGenres';
 import type { VibeHit, VibePlan } from '../waveVibe';
@@ -30,7 +33,6 @@ export interface VibeCore {
     artistAccounts(q: string): Promise<Array<{ id: number; name: string }>>;
     topTracks(id: number): Promise<WaveTrack[]>;
     noRussian(): boolean;
-    setNoRussian(value: boolean): void;
     showToast(text: string): void;
     el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K];
     trackRow(track: WaveTrack, now: number): { row: HTMLDivElement; end: HTMLDivElement };
@@ -39,10 +41,12 @@ export interface VibeCore {
     resetWave(): void;
 }
 export interface VibeSection {
-    /** Поставить строку перед блоком волны; без блока (не главная) строка снимается */
+    /** Поставить ход и карточку перед блоком волны; без блока (не главная) они снимаются */
     mount(section: HTMLElement | null): void;
     /** Перерисовать: сменился трек или «Без русского» */
     refresh(): void;
+    /** Настроить волну по описанию из общего поля шапки */
+    run(text: string): Promise<void>;
     /** Перечитать, подключена ли модель (сменили настройки в F1) */
     recheck(): void;
     /** Волна сейчас от запроса */
@@ -55,16 +59,9 @@ export function installVibe(core: VibeCore): VibeSection {
     const ru = core.lang === 'ru';
     const T = ru
         ? {
-            placeholder: 'Настрой волну: «radio 2026 vibes», «tiktok», «фонк в зал»',
             label: 'Настроить волну',
-            go: 'Настроить',
-            ai: 'ИИ',
-            web: 'Интернет',
-            local: 'Локально',
             aiHint: 'Запрос разбирает языковая модель из F1 → Моя волна',
             webHint: 'Актуальные треки ищутся в открытых плейлистах и чартах Deezer',
-            noRu: 'Без русского',
-            noRuHint: 'Не ставить песни на русском в волну',
             steps: ['Понимаю запрос', 'Ищу актуальное', 'Нахожу на SoundCloud', 'Настраиваю волну'],
             tuned: 'Волна настроена',
             from: 'из',
@@ -76,19 +73,11 @@ export function installVibe(core: VibeCore): VibeSection {
             nothing: 'Ничего подходящего не нашлось. Попробуй сказать иначе',
             failed: 'Не получилось, проверь сеть',
             aiFallback: 'модель не ответила',
-            examples: ['radio 2026 vibes', 'tiktok', 'фонк в зал', 'ночной драйв', 'лоуфай для учёбы', 'новый инди'],
         }
         : {
-            placeholder: 'Tune your wave: “radio 2026 vibes”, “tiktok”, “gym phonk”',
             label: 'Tune the wave',
-            go: 'Tune',
-            ai: 'AI',
-            web: 'Web',
-            local: 'Local',
             aiHint: 'Parsed by the language model set in F1 → My Wave',
             webHint: 'Current tracks come from open Deezer playlists and charts',
-            noRu: 'No Russian',
-            noRuHint: 'Keep Russian-language songs out of the wave',
             steps: ['Reading', 'Looking for current tracks', 'Finding them on SoundCloud', 'Tuning the wave'],
             tuned: 'Wave tuned',
             from: 'from',
@@ -100,14 +89,11 @@ export function installVibe(core: VibeCore): VibeSection {
             nothing: 'Nothing fitting found. Try putting it differently',
             failed: 'Something went wrong, check your connection',
             aiFallback: 'model did not answer',
-            examples: ['radio 2026 vibes', 'tiktok', 'gym phonk', 'night drive', 'lofi to study', 'new indie'],
         };
 
     let root: HTMLElement | null = null;
-    let input: HTMLInputElement | null = null;
     let status: HTMLElement | null = null;
     let results: HTMLElement | null = null;
-    let chip: HTMLButtonElement | null = null;
     let busy = false;
     let request = 0;
     let lastText = '';
@@ -118,42 +104,19 @@ export function installVibe(core: VibeCore): VibeSection {
     let variant = 0;
     let aiReady = false;
 
-    const ICON_SPARK = '<svg class="scv-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/></svg>';
-    const ICON_GO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12m-5-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
     // Стили на токенах оформления (--sc2-*): тот же язык, что у блока волны, дока и меню
     function ensureStyle(): void {
         if (document.getElementById('sc-vibe-style')) return;
         const style = el('style', '');
         style.id = 'sc-vibe-style';
         style.textContent = [
-            '#sc-vibe{position:relative;margin:4px 0 28px 16px;font-size:14px;line-height:20px;color:var(--sc2-text,#f5f6f8)}',
+            '#sc-vibe{position:relative;margin:4px 0 20px 16px;font-size:14px;line-height:20px;color:var(--sc2-text,#f5f6f8)}',
+            '#sc-vibe[hidden]{display:none}',
             '#sc-vibe button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}',
-            '.scv-bar{display:flex;align-items:center;gap:10px;height:56px;padding:0 7px 0 18px;border-radius:var(--sc2-r4,22px);background:var(--sc2-panel,rgba(14,16,24,.55));',
-            'backdrop-filter:var(--sc2-blur,blur(20px));-webkit-backdrop-filter:var(--sc2-blur,blur(20px));box-shadow:inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.09));transition:box-shadow var(--sc2-mid,.2s) var(--sc2-ease,ease)}',
-            '.scv-bar:focus-within{box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 0 0 4px rgba(255,255,255,.06)}',
-            '.scv-spark{width:18px;height:18px;flex:none;fill:var(--sc2-text-2,rgba(255,255,255,.7))}',
-            '#sc-vibe.busy .scv-spark{animation:scv-spin 1.2s linear infinite}',
-            '@keyframes scv-spin{to{transform:rotate(360deg)}}',
-            '.scv-input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:15px}',
-            '.scv-input::placeholder{color:var(--sc2-text-3,rgba(245,246,248,.44))}',
-            '#sc-vibe .scv-badge{flex:none;height:22px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:600;display:grid;place-items:center;background:var(--sc2-surface-2,rgba(255,255,255,.075));color:var(--sc2-text-2,rgba(245,246,248,.66))}',
-            '#sc-vibe .scv-go{flex:none;height:42px;padding:0 20px;border-radius:999px;display:flex;align-items:center;gap:8px;background:#fff;color:#0b0c10;font-weight:800}',
-            '#sc-vibe .scv-go:active{transform:scale(.96)}',
-            '#sc-vibe .scv-go:disabled{opacity:.5;cursor:default}',
-            '.scv-go svg{width:16px;height:16px}',
-            '.scv-under{position:absolute;left:0;right:0;top:58px;z-index:20;display:none;flex-wrap:wrap;gap:6px;padding:10px;border-radius:var(--sc2-r3,16px);background:rgba(16,18,26,.95);backdrop-filter:var(--sc2-blur,blur(20px));-webkit-backdrop-filter:var(--sc2-blur,blur(20px));box-shadow:var(--sc2-shadow,0 16px 48px -20px rgba(0,0,0,.8)),inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.09));animation:scv-in var(--sc2-fast,.12s) var(--sc2-ease,ease)}',
-            '#sc-vibe:has(.scv-input:focus:placeholder-shown) .scv-under{display:flex}',
-            '#sc-vibe .scv-ex,#sc-vibe .scv-toggle,#sc-vibe .scv-btn{height:30px;padding:0 12px;border-radius:999px;background:var(--sc2-surface-2,rgba(255,255,255,.075));',
+            '#sc-vibe .scv-btn{height:30px;padding:0 12px;border-radius:999px;background:var(--sc2-surface-2,rgba(255,255,255,.075));',
             'color:var(--sc2-text-2,rgba(245,246,248,.66));font-size:13px;font-weight:500;transition:background var(--sc2-fast,.12s),color var(--sc2-fast,.12s)}',
-            '#sc-vibe .scv-ex:hover,#sc-vibe .scv-toggle:hover,#sc-vibe .scv-btn:hover{background:var(--sc2-surface-2,rgba(255,255,255,.075));color:var(--sc2-text,#f5f6f8)}',
-            '#sc-vibe .scv-toggle{flex:none;display:flex;align-items:center;gap:7px;padding:0 10px 0 7px;background:transparent;font-size:12px}',
-            '.scv-toggle i{position:relative;width:26px;height:16px;border-radius:999px;background:var(--sc2-surface-3,rgba(255,255,255,.12));transition:background var(--sc2-mid,.2s)}',
-            '.scv-toggle i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:transform var(--sc2-mid,.2s) var(--sc2-ease,ease)}',
-            '#sc-vibe .scv-toggle[aria-pressed="true"]{color:var(--sc2-text,#f5f6f8)}',
-            '.scv-toggle[aria-pressed="true"] i{background:var(--sc2-accent,#ff5500)}',
-            '.scv-toggle[aria-pressed="true"] i::after{transform:translateX(10px)}',
-            '.scv-status{display:flex;gap:16px;margin-top:12px;color:var(--sc2-text-3,rgba(245,246,248,.44));font-size:12px}',
+            '#sc-vibe .scv-btn:hover{background:var(--sc2-surface-2,rgba(255,255,255,.075));color:var(--sc2-text,#f5f6f8)}',
+            '.scv-status{display:flex;gap:16px;margin-top:0;color:var(--sc2-text-3,rgba(245,246,248,.44));font-size:12px}',
             '.scv-status[hidden]{display:none}',
             '.scv-status span{display:flex;align-items:center;gap:6px;transition:color var(--sc2-mid,.2s)}',
             '.scv-status span::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.6}',
@@ -161,7 +124,7 @@ export function installVibe(core: VibeCore): VibeSection {
             '.scv-status span.on::before{opacity:1;background:var(--sc2-accent,#ff5500);animation:scv-blink 1s ease-in-out infinite}',
             '.scv-status span.done{color:var(--sc2-text-2,rgba(245,246,248,.66))}',
             '@keyframes scv-blink{50%{opacity:.35}}',
-            '.scv-card{margin-top:12px;padding:12px 12px 12px 18px;border-radius:var(--sc2-r3,16px);background:var(--sc2-panel,rgba(14,12,26,.6));backdrop-filter:var(--sc2-blur,blur(20px));box-shadow:inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.1));animation:scv-in var(--sc2-mid,.2s) var(--sc2-ease,ease) both}',
+            '.scv-card{margin-top:8px;padding:12px 12px 12px 18px;border-radius:var(--sc2-r3,16px);background:var(--sc2-panel,rgba(14,12,26,.6));backdrop-filter:var(--sc2-blur,blur(20px));box-shadow:inset 0 0 0 1px var(--sc2-line,rgba(255,255,255,.1));animation:scv-in var(--sc2-mid,.2s) var(--sc2-ease,ease) both}',
             '.scv-head{display:flex;align-items:center;gap:10px}',
             '.scv-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--sc2-accent,#ff5500)}',
             '.scv-titles{min-width:0;flex:1}',
@@ -194,61 +157,31 @@ export function installVibe(core: VibeCore): VibeSection {
         ensureStyle();
         const node = el('section', '');
         node.id = 'sc-vibe';
+        node.hidden = true;
         node.setAttribute('aria-label', T.label);
-        const bar = el('form', 'scv-bar');
-        bar.insertAdjacentHTML('beforeend', ICON_SPARK);
-        input = el('input', 'scv-input');
-        input.type = 'text';
-        input.maxLength = 300;
-        input.autocomplete = 'off';
-        input.spellcheck = false;
-        input.placeholder = T.placeholder;
-        input.setAttribute('aria-label', T.label);
-        chip = el('button', 'scv-toggle');
-        chip.type = 'button';
-        chip.title = T.noRuHint;
-        chip.append(el('i', ''), document.createTextNode(ru ? 'Без RU' : 'No RU'));
-        chip.addEventListener('click', () => core.setNoRussian(!core.noRussian()));
-        const go = el('button', 'scv-go sc2-cta');
-        go.type = 'submit';
-        go.title = T.webHint;
-        go.append(T.go);
-        go.insertAdjacentHTML('beforeend', ICON_GO);
-        bar.append(input, chip, go);
-        bar.addEventListener('submit', (event) => {
-            event.preventDefault();
-            void run(input?.value ?? '', false);
-        });
-        // Примеры: выпадают под строкой, только пока поле в фокусе и пустое; mousedown не уводит фокус до клика
-        const under = el('div', 'scv-under');
-        for (const text of T.examples) {
-            const ex = el('button', 'scv-ex', text);
-            ex.type = 'button';
-            ex.addEventListener('mousedown', (event) => event.preventDefault());
-            ex.addEventListener('click', () => {
-                if (input) input.value = text;
-                input?.blur();
-                void run(text, false);
-            });
-            under.append(ex);
-        }
         status = el('div', 'scv-status');
         status.hidden = true;
+        status.setAttribute('role', 'status');
         results = el('div', '');
-        node.append(bar, under, status, results);
+        node.append(status, results);
         node.addEventListener('click', onRowClick);
         void detectAi();
         return node;
     }
 
+    // Модель из F1 подключена или нет: подсказка при наведении на ход разбора говорит, чем разбирается запрос
     async function detectAi(): Promise<void> {
         try {
             aiReady = (await host.soundcloudAPI?.vibe?.status?.()) === true;
         } catch {
             aiReady = false;
         }
-        const go = root?.querySelector<HTMLElement>('.scv-go');
-        if (go) go.title = aiReady ? T.aiHint + '. ' + T.webHint : T.webHint;
+        if (status) status.title = aiReady ? T.aiHint + '. ' + T.webHint : T.webHint;
+    }
+
+    // Пока нет ни хода разбора, ни карточки, узел скрыт и места не занимает
+    function syncVisible(): void {
+        if (root) root.hidden = !!status?.hidden && !results?.childElementCount;
     }
 
     function setStep(step: number): void {
@@ -256,6 +189,7 @@ export function installVibe(core: VibeCore): VibeSection {
         status.hidden = step < 0;
         status.textContent = '';
         T.steps.forEach((text, index) => status!.append(el('span', index < step ? 'done' : index === step ? 'on' : '', text)));
+        syncVisible();
     }
 
     function onRowClick(event: MouseEvent): void {
@@ -271,7 +205,10 @@ export function installVibe(core: VibeCore): VibeSection {
     function paintResults(): void {
         if (!results) return;
         results.textContent = '';
-        if (!lastPlan || !lastTop.length) return;
+        if (!lastPlan || !lastTop.length) {
+            syncVisible();
+            return;
+        }
         const card = el('div', 'scv-card');
         const head = el('div', 'scv-head');
         const titles = el('div', 'scv-titles');
@@ -312,6 +249,7 @@ export function installVibe(core: VibeCore): VibeSection {
             card.append(rows);
         }
         results.append(card);
+        syncVisible();
     }
 
     // Поиск по плану. Если из интернета пришло много треков, текстовый поиск по SoundCloud почти не нужен: он и тащил
@@ -434,19 +372,24 @@ export function installVibe(core: VibeCore): VibeSection {
         paintResults();
     }
 
+    // Ход и карточка встают перед блоком волны; без блока (не главная) узла нет
+    function place(section: HTMLElement | null): void {
+        if (!section?.parentElement) {
+            root?.remove();
+            return;
+        }
+        if (!root) root = build();
+        if (root.nextElementSibling !== section) section.parentElement.insertBefore(root, section);
+        if (busy) root.classList.add('busy');
+    }
+
     return {
-        mount(section) {
-            if (!section?.parentElement) {
-                root?.remove();
-                return;
-            }
-            if (!root) root = build();
-            if (root.nextElementSibling !== section) section.parentElement.insertBefore(root, section);
-            if (busy) root.classList.add('busy');
-            chip?.setAttribute('aria-pressed', String(core.noRussian()));
+        mount: place,
+        run(text) {
+            place(document.getElementById('sc-wave'));
+            return run(text, false);
         },
         refresh() {
-            chip?.setAttribute('aria-pressed', String(core.noRussian()));
             const kept = lastTop.filter((track) => !core.isExcluded(track));
             if (kept.length !== lastTop.length) {
                 lastTop = kept;
@@ -472,6 +415,8 @@ export function installVibe(core: VibeCore): VibeSection {
             request++;
             root?.remove();
             root = null;
+            status = null;
+            results = null;
         },
     };
 }
