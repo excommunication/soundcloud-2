@@ -4952,3 +4952,17 @@ it('«Недавно играло» в обзоре библиотеки пок�
     expect(document.querySelector<HTMLAnchorElement>('.scl-rc-all')?.getAttribute('href')).toBe('/you/history');
     expect(site.api.callEndpoint.mock.calls.some(([name, , query]) => name === 'playHistoryTracks' && (query as { limit?: number }).limit === 40)).toBe(true);
 });
+
+it('«Недавно играло» без истории сразу отдаёт секцию сайту: ранние правила её больше не прячут', async () => {
+    history.replaceState(null, '', '/you/library');
+    document.body.innerHTML =
+        '<div class="collectionSection"><div class="collectionSection__top"><h2 class="collectionSection__title">Недавно играло</h2></div>' +
+        '<div class="lazyLoadingList"><ul><li class="badgeList__item"><div class="playableTile"><div class="sc-artwork"></div></div></li></ul></div></div>';
+    fakeSite(relatedTracks, (name) => (name === 'playHistoryTracks' ? { collection: [] } : undefined));
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(document.querySelector('.scl-recent')).toBeNull();
+    const section = document.querySelector('.collectionSection')!;
+    expect(section.classList.contains('scl-recent-off')).toBe(true);
+    expect(section.classList.contains('scl-recent-on')).toBe(false);
+});

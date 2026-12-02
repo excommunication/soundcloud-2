@@ -69,3 +69,24 @@ it('скрывает Artist Tools до загрузки iframe на любой �
     installEarlyBlocks('');
     expect(getComputedStyle(document.querySelector('iframe')!).display).not.toBe('none');
 });
+it('обзор библиотеки прячет родную «Недавно играло» до своей истории, а остальные секции нет', async () => {
+    history.replaceState(null, '', '/you/library');
+    installEarlyBlocks('');
+    expect(document.documentElement.hasAttribute('data-sc-library')).toBe(true);
+    document.body.innerHTML =
+        '<div class="collectionSection" id="recent"><div class="collectionSection__top"><h2 class="collectionSection__title">Недавно играло</h2></div><ul><li class="badgeList__item">x</li></ul></div>' +
+        '<div class="collectionSection" id="likes"><div class="collectionSection__top"><h2 class="collectionSection__title">Лайки</h2></div><ul><li class="badgeList__item">y</li></ul></div>';
+    await Promise.resolve();
+    const recent = document.getElementById('recent')!;
+    expect(recent.getAttribute('data-sc-lib')).toBe('recent');
+    expect(document.getElementById('likes')!.getAttribute('data-sc-lib')).toBe('other');
+    const rule = document.getElementById('sc-early-blocks')!.textContent!;
+    // Запасной выход: секция сама проявляется анимацией, правило не !important
+    expect(rule).toMatch(/\[data-sc-lib="recent"\][^{]*:not\(\.scl-recent-on\):not\(\.scl-recent-off\)>\*\{visibility:hidden;animation:sc-early-reveal 0s linear 3s forwards\}/);
+    expect(getComputedStyle(recent.querySelector('ul')!).visibility).toBe('hidden');
+    expect(getComputedStyle(document.querySelector('#likes ul')!).visibility).not.toBe('hidden');
+    recent.classList.add('scl-recent-on');
+    expect(getComputedStyle(recent.querySelector('ul')!).visibility).not.toBe('hidden');
+    history.pushState(null, '', '/feed');
+    expect(document.documentElement.hasAttribute('data-sc-library')).toBe(false);
+});
