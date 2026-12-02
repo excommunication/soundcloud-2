@@ -95,6 +95,7 @@ export class DynamicIsland {
     };
     private menuWindow: BrowserWindow | null = null;
     private menuOpenedAt = 0;
+    private menuClosedAt = 0;
     /** Плашка внутри окна (DIP): для «сквозного» режима и проверки курсора */
     private shapeRect: { x: number; y: number; width: number; height: number } | null = null;
     /** Нажатие на плашке: main сам следит за кнопкой мыши и начинает или кончает перетаскивание */
@@ -137,6 +138,13 @@ export class DynamicIsland {
             else this.catchResting();
         });
         ipcMain.handle('island:state', (event) => (this.owns(event.sender) ? this.state() : null));
+        // Громкость прямо в раскрытой плашке: без аргумента читает, число 0..1 ставит, 'mute' переключает звук
+        ipcMain.removeHandler('island:volume');
+        ipcMain.handle('island:volume', (event, value: unknown) => {
+            if (!this.owns(event.sender)) return -1;
+            const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
+            return this.deps.volume(next).catch(() => -1);
+        });
         ipcMain.on('island:hover', (event, inside: unknown) => {
             if (!this.owns(event.sender)) return;
             const was = this.pageHovered;
@@ -710,6 +718,7 @@ export class DynamicIsland {
     private closeMenu(): void {
         const menu = this.menuWindow;
         this.menuWindow = null;
+        if (menu && !menu.isDestroyed()) this.menuClosedAt = Date.now();
         // Уничтожать окно прямо в его же событии (blur) или в ответе на его IPC нельзя: Electron от этого падал вместе
         // с клиентом (правый клик по «⋯» открывал второе меню, пока первое закрывалось). Сначала спрятать, закрыть следующим тиком
         if (menu && !menu.isDestroyed()) {
@@ -727,8 +736,11 @@ export class DynamicIsland {
         if (!this.window || this.window.isDestroyed()) return;
         // Правый клик и клик по «⋯» почти одновременно: второе меню поверх первого не открываем
         if (Date.now() - this.menuOpenedAt < 350) return;
+        // Второй клик по «⋯» закрывает меню. Плашка не берёт фокус, поэтому меню само не закрывается, пока жмут по ней.
+        // Если же оно только что закрылось по потере фокуса (тем же кликом), второй раз не открываем
+        if (this.menuWindow && !this.menuWindow.isDestroyed()) return this.closeMenu();
+        if (Date.now() - this.menuClosedAt < 250) return;
         this.menuOpenedAt = Date.now();
-        this.closeMenu();
         const items = this.menuItems();
         const shaped = this.deps.shaped;
         const pad = shaped ? 0 : MENU_PAD;
@@ -815,6 +827,7 @@ export class DynamicIsland {
             this.watched.off('moved', this.onMainMoved);
         }
         ipcMain.removeHandler('island:state');
+        ipcMain.removeHandler('island:volume');
         ipcMain.removeAllListeners('island:act');
         ipcMain.removeAllListeners('island:hover');
         if (this.window && !this.window.isDestroyed()) this.window.destroy();
