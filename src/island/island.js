@@ -489,7 +489,10 @@
     // нажатие всегда раньше клика, поэтому устаревшим флаг остаться не может
     let swallowClick = false;
     let hoverSyncAt = 0;
+    // Сразу после перетаскивания (и «Переместить» из меню, где плашку ставят кликом) клик не жмёт кнопку под курсором
+    let dragEndedAt = 0;
     function endDragState() {
+        if (dragging) dragEndedAt = Date.now();
         dragging = false;
         press = null;
         island.classList.remove('dragging');
@@ -513,9 +516,23 @@
         upAt = Date.now();
         pressSeen = false;
     }, true);
+    // Последнее движение без кнопки: если следом курсор уже с зажатой кнопкой почти на том же месте над плашкой,
+    // нажали именно на неё (Windows нажатие съел) — и это может быть начало перетаскивания
+    let freeMove = null;
     document.addEventListener('mousemove', (event) => {
-        if (!(event.buttons & 1)) heldFrom = null;
-        else if (!pressSeen && !heldFrom) heldFrom = { x: event.screenX, y: event.screenY };
+        if (!(event.buttons & 1)) {
+            heldFrom = null;
+            freeMove = { x: event.screenX, y: event.screenY, at: Date.now() };
+        } else if (!pressSeen && !heldFrom) {
+            heldFrom = { x: event.screenX, y: event.screenY };
+            const onPlate = freeMove && Date.now() - freeMove.at < 1500 && Math.hypot(event.screenX - freeMove.x, event.screenY - freeMove.y) < 8 && inside(event);
+            const onSlider = event.target instanceof window.Element && event.target.closest('.vol-track, .track');
+            if (onPlate && !onSlider && !dragging && !press) {
+                // main сам следит за кнопкой: сдвиг на 5 px начнёт перетаскивание, отпускание его закончит
+                press = { x: freeMove.x, y: freeMove.y, id: -1 };
+                api.drag('press');
+            }
+        }
     }, true);
     // Любое новое нажатие левой кнопкой начинается с чистого листа, в том числе на ползунках (они гасят всплытие)
     document.addEventListener('pointerdown', (event) => {
@@ -618,13 +635,15 @@
     // Отпускание без нажатия: нажатие съела система (см. pressSeen). Считаем это кликом по тому, что под курсором
     document.addEventListener('mouseup', (event) => {
         if (event.button !== 0) return;
+        // Нажатие, восстановленное по движению (id -1): кнопку отпустили, не утащив плашку — дальше обычный клик
+        if (press && press.id === -1 && !dragging) press = null;
         const hadPress = Date.now() - upAt < 100 ? upHadPress : pressSeen;
         const held = heldFrom;
         pressSeen = false;
         upAt = 0;
         heldFrom = null;
         const carried = held && Math.hypot(event.screenX - held.x, event.screenY - held.y) > 5;
-        const lonely = !hadPress && !carried && !dragging && island.contains(event.target);
+        const lonely = !hadPress && !carried && !dragging && Date.now() - dragEndedAt > 300 && island.contains(event.target);
         if (!lonely) return;
         // Окно точно ловит мышь, раз отпускание дошло: напомнить main, как и при обычном нажатии
         if (ghosting || !hovered) {
@@ -648,6 +667,7 @@
             swallowClick = false;
             return;
         }
+        if (dragging || Date.now() - dragEndedAt < 300) return;
         activate(event.target);
     });
     function activate(eventTarget) {
