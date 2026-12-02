@@ -5,6 +5,7 @@ const SEND_CHANNELS = new Set([
     'apply-changes',
     'setting-changed',
     'toggle-settings',
+    'open-settings',
     'switch-account',
     'add-account',
     'logout-account',

@@ -38,6 +38,7 @@ export function freshEnough(track: WaveTrack): boolean {
 export function acceptCandidate(track: WaveTrack, filter: WaveFilter): boolean {
     if (!isWaveEligible(track) || filter.taken.has(track.id) || filter.skipped.has(copyKey(track))) return false;
     if (filter.excludedTracks.has(track.id) || filter.excludedArtists.has(trackArtist(track))) return false;
+    if (filter.excludedVersions?.size && filter.excludedVersions.has(versionKey(track))) return false;
     if (filter.excludedFamilies.size && !(filter.excludedFamilies.get(familyKey(track))?.has(versionKey(track)) ?? true)) return false;
     if (filter.mode === 'fresh') return !filter.heard.has(track.id) && !filter.liked.has(track.id);
     return !filter.recent.has(track.id);

@@ -6,21 +6,24 @@ import { registerLibraryIpc } from './libraryIpc';
 import { registerPageIpc } from './pageIpc';
 import { registerRadarIpc } from './radarIpc';
 import { registerSettingsIpc } from './settingsIpc';
+import { registerSidebarIpc } from './sidebarIpc';
 import { registerUpdateIpc } from './updateIpc';
 import { registerWaveIpc } from './waveIpc';
 import { registerWindowIpc } from './windowIpc';
 
 // Каналы, которые main.ts регистрировал до разреза по темам (bc01cad): ни один не должен потеряться или задвоиться
 const LISTENERS = [
-    'add-account', 'apply-changes', 'cancel-refresh', 'close-window', 'logout-account', 'maximize-window', 'minimize-window', 'navigate-back', 'navigate-forward', 'open-likes',
-    'refresh-page', 'setting-changed', 'soundcloud:beat-amount', 'soundcloud:effects-mode', 'show-appearance-menu', 'soundcloud:early-blocks', 'soundcloud:island-beat', 'soundcloud:open-history', 'soundcloud:playback', 'soundcloud:player-area',
+    'add-account', 'apply-changes', 'cancel-refresh', 'close-window', 'logout-account', 'maximize-window', 'minimize-window', 'navigate-back', 'navigate-forward', 'open-settings',
+    'refresh-page', 'setting-changed', 'soundcloud:beat-amount', 'soundcloud:effects-mode', 'soundcloud:early-blocks', 'soundcloud:island-beat', 'soundcloud:open-history', 'soundcloud:playback', 'soundcloud:player-area',
     'soundcloud:profile-update', 'soundcloud:seek-back', 'soundcloud:site-state', 'soundcloud:site-translation', 'soundcloud:track-meta', 'soundcloud:track-update', 'soundcloud:wave-crossfade', 'soundcloud:wave-empty', 'soundcloud:wave-filtered',
-    'soundcloud:wave-journal:add', 'soundcloud:wave-signals:add', 'switch-account', 'title-bar-double-click', 'toggle-history', 'toggle-queue', 'toggle-settings',
+    'soundcloud:wave-journal:add', 'soundcloud:wave-signals:add', 'switch-account', 'title-bar-double-click', 'toggle-settings',
     'update-screen-action', 'update-screen-later',
+    // Шапка: общее поле и возврат фокуса; левая панель
+    'header-search', 'header-release', 'sidebar-action', 'sidebar-expand', 'sidebar-peek-end', 'sidebar-toggle',
 ];
 const HANDLERS = [
     'backup-auto', 'backup-folder', 'backup-pick', 'backup-restore', 'backup-save', 'backup-state', 'check-updates', 'export-diagnostics', 'get-accounts',
-    'get-current-track', 'get-header-texts', 'get-minimize-to-tray', 'get-navigation-controls-enabled', 'get-translations', 'get-update-state', 'get-wave-exclusions',
+    'get-current-track', 'get-header-texts', 'get-minimize-to-tray', 'get-sidebar-state', 'get-sidebar-texts', 'get-translations', 'get-update-state', 'get-wave-exclusions',
     'install-update-now', 'is-maximized', 'open-data-folder', 'open-external-url', 'open-release-page', 'remove-wave-exclusion', 'soundcloud:radar:found',
     'soundcloud:radar:channels', 'soundcloud:radar:rebuild', 'soundcloud:radar:state', 'soundcloud:radar:view', 'soundcloud:wave-exclusions:load', 'soundcloud:wave-exclusions:set',
     'soundcloud:wave-journal:load', 'soundcloud:wave-library:heard', 'soundcloud:wave-library:load', 'soundcloud:wave-library:recent', 'soundcloud:wave-library:save', 'soundcloud:wave-shelf:load',
@@ -44,10 +47,11 @@ describe('каналы обработчиков', () => {
         registerBackupIpc(ipc, deps);
         registerSettingsIpc(ipc, deps);
         registerAccountsIpc(ipc, deps);
+        registerSidebarIpc(ipc, deps);
         expect([...ipc.listeners.keys()].sort()).toEqual([...LISTENERS].sort());
         expect([...ipc.handlers.keys()].sort()).toEqual([...HANDLERS].sort());
         expect([...ipc.listeners.values()].every((list) => list.length === 1)).toBe(true);
-        // 94: с soundcloud:island-beat (удары для эквалайзера острова); 89: 88 с update-screen-action (2.9.0) и show-appearance-menu (меню режимов оформления)
-        expect(LISTENERS.length + HANDLERS.length).toBe(94);
+        // 98: левая панель и общее поле шапки добавили 9 каналов, кнопки шапки (лайки, очередь, история, меню оформления, кнопки навигации) убрали 5; 94: с soundcloud:island-beat (удары для эквалайзера острова); 89: 88 с update-screen-action (2.9.0) и show-appearance-menu (меню режимов оформления)
+        expect(LISTENERS.length + HANDLERS.length).toBe(98);
     });
 });

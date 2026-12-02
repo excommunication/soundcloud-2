@@ -10,10 +10,13 @@ let canGoBack = false;
 let canGoForward = false;
 // Открытая история закрывается кнопкой «Назад», даже если сайту назад некуда
 let historyOpen = false;
-// Сводка прошлой недели ждёт просмотра: у кнопки истории оранжевая точка
-let recapReady = false;
 let isRefreshing = false;
 let navButtons = null;
+const searchInput = document.getElementById('searchInput');
+const searchForm = document.getElementById('searchForm');
+const searchMode = document.getElementById('searchMode');
+const modeButtons = [...document.querySelectorAll('.mode-btn')];
+const crumbsNode = document.getElementById('crumbs');
 let minimizeGlyphEl = null;
 let maximizeGlyphEl = null;
 let closeGlyphEl = null;
@@ -42,16 +45,21 @@ function applyTexts(next) {
     label('#forward-btn', texts.headerForward, true);
     label('#refresh-btn', isRefreshing ? texts.headerStop : texts.headerRefresh, true);
     label('.title-bar', texts.headerTitleBar);
-    label('#history-btn', recapReady && texts.headerHistoryRecap ? texts.headerHistoryRecap : texts.headerHistory, true);
-    label('#likes-btn', texts.headerLikes, true);
-    label('#queue-btn', texts.headerQueue, true);
-    label('#settings-btn', texts.headerSettings, true);
-    label('#appearance-btn', texts.headerAppearance, true);
     label('#minimize-btn', texts.headerMinimize, true);
     label('#close-btn', texts.headerClose, true);
+    if (typeof texts.headerSearchPlaceholder === 'string') searchInput.placeholder = texts.headerSearchPlaceholder;
+    if (typeof texts.headerSearchLabel === 'string') {
+        searchInput.setAttribute('aria-label', texts.headerSearchLabel);
+        searchMode.setAttribute('aria-label', texts.headerSearchLabel);
+    }
+    if (typeof texts.headerModeHint === 'string') searchMode.title = texts.headerModeHint;
+    for (const button of modeButtons) {
+        const text = button.dataset.mode === 'wave' ? texts.headerModeWave : texts.headerModeSearch;
+        if (typeof text === 'string') button.textContent = text;
+    }
+    if (typeof texts.headerCrumbs === 'string') crumbsNode.setAttribute('aria-label', texts.headerCrumbs);
     updateWindowControls();
 }
-
 
 function updateNavigationState(state = {}) {
     if (!navButtons) {
@@ -165,29 +173,64 @@ document.querySelector('.navigation-controls')?.addEventListener('click', (e) =>
     }
 });
 
-// История прослушиваний: кнопка подсвечена, пока открыта
-document.getElementById('history-btn')?.addEventListener('click', () => {
-    ipcRenderer.send('toggle-history');
-});
-document.getElementById('queue-btn')?.addEventListener('click', () => ipcRenderer.send('toggle-queue'));
-document.getElementById('likes-btn')?.addEventListener('click', () => ipcRenderer.send('open-likes'));
-// Настройки открываются и закрываются так же, как по F1
-document.getElementById('settings-btn')?.addEventListener('click', () => ipcRenderer.send('toggle-settings'));
-// Оформление: та же панель, сразу на разделе фона и палитры
-// Оформление: меню режимов (полные эффекты, облегчённо, без эффектов) под кнопкой; меню родное, закрывается кликом вне и Esc
-document.getElementById('appearance-btn')?.addEventListener('click', (event) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    ipcRenderer.send('show-appearance-menu', { x: rect.left, y: rect.bottom });
-});
-ipcRenderer.on('history-recap', (_, ready) => {
-    recapReady = ready === true;
-    document.getElementById('history-btn')?.classList.toggle('has-news', recapReady);
-    applyTexts({});
-});
+// История (итоги) открыта: «Назад» закрывает её, даже если сайту назад некуда
 ipcRenderer.on('history-state', (_, open) => {
-    document.getElementById('history-btn')?.setAttribute('aria-pressed', String(open === true));
     historyOpen = open === true;
     updateNavigationState();
+});
+
+// Крошки «Раздел / Подраздел» присылает main: все части кроме последней приглушены
+ipcRenderer.on('header-crumbs', (_, crumbs) => {
+    if (!Array.isArray(crumbs)) return;
+    const parts = crumbs.filter((part) => typeof part === 'string' && part).slice(0, 4);
+    crumbsNode.textContent = '';
+    parts.forEach((part, index) => {
+        const last = index === parts.length - 1;
+        const node = document.createElement(last ? 'b' : 'span');
+        node.textContent = last ? part : part + ' /';
+        if (last) node.title = part;
+        crumbsNode.append(node);
+    });
+});
+
+// ---- Общее поле: поиск по сайту или волна по описанию ----
+let mode = 'search';
+function setMode(next) {
+    mode = next === 'wave' ? 'wave' : 'search';
+    searchForm.dataset.mode = mode;
+    for (const button of modeButtons) button.setAttribute('aria-checked', String(button.dataset.mode === mode));
+}
+for (const button of modeButtons) {
+    // Фокус остаётся в поле: режим переключается, а набранное не теряется
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    button.addEventListener('click', () => {
+        setMode(button.dataset.mode);
+        searchInput.focus();
+    });
+}
+searchForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = searchInput.value.replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    ipcRenderer.send('header-search', { text, mode });
+    searchInput.blur();
+});
+searchInput.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    // Tab в поле переключает режим, а не уводит фокус на кнопки окна
+    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        setMode(mode === 'search' ? 'wave' : 'search');
+    } else if (event.key === 'Escape') {
+        event.preventDefault();
+        searchInput.blur();
+        ipcRenderer.send('header-release');
+    }
+});
+// Ctrl+K отовсюду: main ловит сочетание и просит поле взять фокус
+ipcRenderer.on('focus-search', () => {
+    searchInput.focus();
+    searchInput.select();
 });
 
 // Window control event listeners for Windows
@@ -222,34 +265,10 @@ ipcRenderer.on('refresh-state-changed', (_, refreshing) => {
     updateNavigationState({ refreshing });
 });
 
-// Listen for navigation controls toggle
-ipcRenderer.on('navigation-controls-toggle', (_, enabled) => {
-    const navControls = document.querySelector('.navigation-controls');
-    if (navControls) {
-        if (enabled) {
-            navControls.classList.add('visible');
-            navControls.classList.remove('hidden');
-        } else {
-            navControls.classList.remove('visible');
-            navControls.classList.add('hidden');
-            navButtons = null;
-        }
-    }
-});
-
 // Initialize icons and navigation state when the document is loaded
 document.addEventListener('DOMContentLoaded', () => {
     initializeIcons();
     updateNavigationState();
-
-    // Request initial navigation controls state
-    ipcRenderer.invoke('get-navigation-controls-enabled').then((enabled) => {
-        const navControls = document.querySelector('.navigation-controls');
-        if (navControls && enabled) {
-            navControls.classList.add('visible');
-            navControls.classList.remove('hidden');
-        }
-    });
 
     // Начальное состояние окна; дальше его присылает главный процесс
     ipcRenderer.invoke('is-maximized').then(setMaximized).catch((error) => console.error('Не удалось узнать состояние окна:', error));

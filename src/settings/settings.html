@@ -12,495 +12,465 @@
         <script src="settings.js" defer></script>
     </head>
     <body>
-        <div class="backdrop" id="backdrop"></div>
-        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-            <header class="dialog-head">
-                <div class="head-row">
-                    <h1 id="settingsTitle">Настройки</h1>
-                    <button class="icon-btn" id="close-settings" title="Закрыть, F1 или Esc" aria-label="Закрыть настройки">
-                        <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
-                    </button>
-                </div>
-                <div class="notice" id="networkNotice" role="status" hidden>
-                    <span>Нужна перезагрузка страницы</span>
-                    <button class="btn solid" id="applyNetwork">Перезагрузить</button>
-                </div>
-            </header>
+        <main class="page" aria-label="Настройки">
+            <div class="notice" id="networkNotice" role="status" hidden>
+                <span>Нужна перезагрузка страницы</span>
+                <button class="btn solid" id="applyNetwork">Перезагрузить</button>
+            </div>
 
-            <div class="dialog-main">
-                <nav class="nav-list" aria-label="Разделы настроек">
-                    <!-- Иконки: контур 24×24, линия 1.75, цвет текста кнопки. Заголовок раздела берёт копию иконки своей кнопки -->
-                    <button data-target="general" aria-current="true"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg><span class="nav-label">Основные</span></button>
-                    <button data-target="appearance"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1 0 1.7-.8 1.7-1.7 0-.5-.2-.9-.5-1.2a1.7 1.7 0 0 1 1.3-2.9H17a4 4 0 0 0 4-4c0-4.5-4-8.2-9-8.2z" /><circle cx="7.5" cy="11.5" r="1" /><circle cx="10.5" cy="7.5" r="1" /><circle cx="15" cy="8" r="1" /></svg><span class="nav-label">Оформление</span></button>
-                    <button data-target="island"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><rect x="8.5" y="7" width="7" height="3" rx="1.5" /></svg><span class="nav-label">Остров</span></button>
-                    <button data-target="wave"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" /></svg><span class="nav-label">Волна</span></button>
-                    <button data-target="jam"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.3a6.5 6.5 0 0 1 3.5 5.7" /></svg><span class="nav-label">Джем</span></button>
-                    <button data-target="optimize"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.9 18a9 9 0 1 1 14.2 0M12 12.5l3.5-4" /><circle cx="12" cy="13" r="1.3" /></svg><span class="nav-label">Оптимизация</span></button>
-                    <button data-target="proxy" id="proxyNav"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" /></svg><span class="nav-label">Прокси</span><span class="nav-dot" aria-hidden="true"></span></button>
-                    <button data-target="advanced" id="advancedNav"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5.5l-3 13" /></svg><span class="nav-label">Дополнительно</span><span class="nav-dot" aria-hidden="true"></span></button>
-                    <span class="nav-sep" aria-hidden="true">Ещё</span>
-                    <button data-target="soundcloud"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.6 4.5 4.5 0 0 0 7 18.5z" /></svg><span class="nav-label">SoundCloud</span></button>
-                    <button data-target="home"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" /></svg><span class="nav-label">Главная</span></button>
-                    <button data-target="discord"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="5.5" /><path d="M7.5 10v4M5.5 12h4M15.5 11.2h.01M18 13h.01" /></svg><span class="nav-label">Discord</span></button>
-                    <button data-target="account"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg><span class="nav-label">Аккаунт</span></button>
-                    <button data-target="backup"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5" /><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4" /></svg><span class="nav-label">Резервная копия</span></button>
-                </nav>
+            <div class="page-body">
+                <section class="section active" id="general">
+                    <h2>Основные</h2>
+                    <div class="row">
+                        <span class="text">Язык</span>
+                        <select id="siteLanguage" class="input" aria-label="Язык" data-segmented>
+                            <option value="ru" data-no-i18n>Русский</option>
+                            <option value="en">English</option>
+                        </select>
+                    </div>
+                    <label class="row"><span class="text">Сворачивать в трей</span><span class="toggle"><input type="checkbox" id="minimizeToTray" /><span class="slider"></span></span></label>
+                </section>
 
-                <div class="dialog-body">
-                    <section class="section active" id="general">
-                        <h2>Основные</h2>
+                <section class="section" id="appearance" hidden>
+                    <h2>Оформление</h2>
+                    <div class="row"><span class="text"><span>Слабый компьютер?</span><span class="hint">Режим эффектов и меньше анимаций собраны во вкладке «Оптимизация»</span></span><button type="button" class="btn" data-goto="optimize">Открыть</button></div>
+                    <label class="row"><span class="text"><span>Новогодняя тема</span><span class="hint">Снег, гирлянда и иней. Сама включается с 15 декабря по 14 января</span></span><span class="toggle"><input type="checkbox" id="winterTheme" /><span class="slider"></span></span></label>
+                    <div class="group">Переливы за сайтом</div>
+                    <div class="fx-grid" id="fxEffects" role="radiogroup" aria-label="Эффект фона">
+                        <button type="button" class="fx-card" data-effect="liquid" role="radio"><span class="fx-prev fx-liquid"></span><b>Жидкость</b><small>Перетекающий мрамор</small></button>
+                        <button type="button" class="fx-card" data-effect="aurora" role="radio"><span class="fx-prev fx-aurora"></span><b>Сияние</b><small>Северное небо</small></button>
+                        <button type="button" class="fx-card" data-effect="mesh" role="radio"><span class="fx-prev fx-mesh"></span><b>Сетка</b><small>Мягкие пятна цвета</small></button>
+                        <button type="button" class="fx-card" data-effect="silk" role="radio"><span class="fx-prev fx-silk"></span><b>Шёлк</b><small>Складки с бликами</small></button>
+                        <button type="button" class="fx-card" data-effect="nebula" role="radio"><span class="fx-prev fx-nebula"></span><b>Туманность</b><small>Космическая пыль</small></button>
+                        <button type="button" class="fx-card" data-effect="contour" role="radio"><span class="fx-prev fx-contour"></span><b>Контуры</b><small>Живая топокарта</small></button>
+                        <button type="button" class="fx-card" data-effect="off" role="radio"><span class="fx-prev fx-off"></span><b>Без фона</b><small>Сплошной тёмный</small></button>
+                    </div>
+                    <div class="group">Палитра</div>
+                    <div class="pal-row" id="fxPalettes" role="radiogroup" aria-label="Палитра">
+                        <button type="button" class="pal" data-palette="cover" role="radio" title="Из обложки играющего трека"><span class="pal-dot pal-cover"></span>Обложка</button>
+                        <button type="button" class="pal" data-palette="aurum" role="radio"><span class="pal-dot" style="--a:#2350ff;--b:#0b1540;--c:#6f8bff"></span>Аурум</button>
+                        <button type="button" class="pal" data-palette="ocean" role="radio"><span class="pal-dot" style="--a:#1b4dff;--b:#0a1f7a;--c:#2fb8ff"></span>Океан</button>
+                        <button type="button" class="pal" data-palette="sunset" role="radio"><span class="pal-dot" style="--a:#ff5e3a;--b:#ff2d87;--c:#ffb347"></span>Закат</button>
+                        <button type="button" class="pal" data-palette="emerald" role="radio"><span class="pal-dot" style="--a:#00c48c;--b:#0a6b6b;--c:#7dffb3"></span>Изумруд</button>
+                        <button type="button" class="pal" data-palette="violet" role="radio"><span class="pal-dot" style="--a:#8a3cff;--b:#3a0ca3;--c:#ff5cf0"></span>Фиалка</button>
+                        <button type="button" class="pal" data-palette="ember" role="radio"><span class="pal-dot" style="--a:#ff5500;--b:#8a1c00;--c:#ffb000"></span>Угли</button>
+                        <button type="button" class="pal" data-palette="sakura" role="radio"><span class="pal-dot" style="--a:#ff8ab8;--b:#7a4cff;--c:#ffd1e3"></span>Сакура</button>
+                        <button type="button" class="pal" data-palette="mono" role="radio"><span class="pal-dot" style="--a:#9aa4b8;--b:#2a2f3a;--c:#e6ebf5"></span>Графит</button>
+                        <button type="button" class="pal" data-palette="custom" role="radio"><span class="pal-dot pal-custom" id="palCustomDot"></span>Свои</button>
+                    </div>
+                    <div class="row pal-custom-row" id="palCustomRow" hidden>
+                        <span class="text">Свои цвета</span>
+                        <span class="color-set">
+                            <input type="color" id="fxColor1" aria-label="Цвет 1" />
+                            <input type="color" id="fxColor2" aria-label="Цвет 2" />
+                            <input type="color" id="fxColor3" aria-label="Цвет 3" />
+                        </span>
+                    </div>
+                    <div class="group">Движение и свет</div>
+                    <div class="row range-row"><span class="text"><span>Интенсивность бита</span><span class="hint">Вспышки, тряска и разгон под бит; 0 выключает. Тот же ползунок у кнопки эффектов в плеере</span></span><input type="range" min="0" max="100" data-fx="beat" aria-label="Интенсивность бита" /><output data-out="beat"></output></div>
+                    <div class="row range-row"><span class="text">Скорость</span><input type="range" min="0" max="100" data-fx="speed" aria-label="Скорость" /><output data-out="speed"></output></div>
+                    <div class="row range-row"><span class="text">Яркость</span><input type="range" min="0" max="100" data-fx="intensity" aria-label="Яркость" /><output data-out="intensity"></output></div>
+                    <div class="row range-row"><span class="text">Зерно</span><input type="range" min="0" max="100" data-fx="grain" aria-label="Зерно" /><output data-out="grain"></output></div>
+                    <label class="row"><span class="text"><span>Тише на паузе</span><span class="hint">Без музыки переливы замедляются и притухают</span></span><span class="toggle"><input type="checkbox" data-fx="calmOnPause" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text"><span>Тянется за курсором</span><span class="hint">Лёгкий параллакс фона</span></span><span class="toggle"><input type="checkbox" data-fx="parallax" /><span class="slider"></span></span></label>
+                    <div class="group">Интерфейс</div>
+                    <div class="row range-row"><span class="text">Плотность стекла</span><input type="range" min="0" max="100" data-fx="glass" aria-label="Плотность стекла" /><output data-out="glass"></output></div>
+                    <div class="row range-row"><span class="text">Размытие под стеклом</span><input type="range" min="0" max="40" data-fx="blur" aria-label="Размытие" /><output data-out="blur"></output></div>
+                    <div class="row range-row"><span class="text">Скругления</span><input type="range" min="0" max="24" data-fx="radius" aria-label="Скругления" /><output data-out="radius"></output></div>
+                    <label class="row"><span class="text"><span>Звук лайка</span><span class="hint">Мягкий колокольчик на лайк и тихая нота на дизлайк</span></span><span class="toggle"><input type="checkbox" data-fx="likeSound" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text"><span>Анимации наведения</span><span class="hint">Карточки приподнимаются, кнопки пружинят</span></span><span class="toggle"><input type="checkbox" data-fx="hoverMotion" /><span class="slider"></span></span></label>
+                    <div class="row">
+                        <span class="text"><span>Качество</span><span class="hint">«Эко» бережёт батарею и видеокарту</span></span>
+                        <select class="input" data-fx="quality" aria-label="Качество" data-segmented>
+                            <option value="eco">Эко</option>
+                            <option value="balanced">Баланс</option>
+                            <option value="high">Максимум</option>
+                        </select>
+                    </div>
+                    <div class="row"><span class="text hint">Изменения видны сразу за этим окном</span><button type="button" class="btn" id="fxReset">Сбросить</button></div>
+                </section>
+
+                <section class="section" id="soundcloud" hidden>
+                    <h2>SoundCloud</h2>
+                    <label class="row"><span class="text">Блокировать рекламу</span><span class="toggle"><input type="checkbox" id="adBlocker" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Скрывать рекламные блоки</span><span class="toggle"><input type="checkbox" id="hidePromotions" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Скрывать концерты поблизости</span><span class="toggle"><input type="checkbox" id="hideEventsNearYou" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Скрывать предложения Artist Pro</span><span class="toggle"><input type="checkbox" id="hideArtistUpsells" /><span class="slider"></span></span></label>
+                    <label class="row">
+                        <span class="text"><span>Перемешивать всю очередь</span><span class="hint">Сам SoundCloud перемешивает только загруженные треки</span></span>
+                        <span class="toggle"><input type="checkbox" id="fullShuffle" /><span class="slider"></span></span>
+                    </label>
+                    <label class="row">
+                        <span class="text"><span>Пропускать тишину в начале и конце трека</span><span class="hint">По форме волны: тихое вступление и тихий хвост проматываются</span></span>
+                        <span class="toggle"><input type="checkbox" id="quietEdges" /><span class="slider"></span></span>
+                    </label>
+                    <label class="row">
+                        <span class="text"><span>Плавный переход между треками</span><span class="hint">Последние секунды трека затихают, следующий вступает поверх них</span></span>
+                        <span class="toggle"><input type="checkbox" id="crossfade" /><span class="slider"></span></span>
+                    </label>
+                    <div class="row">
+                        <span class="text">Длина перехода</span>
+                        <select id="crossfadeSeconds" class="input" aria-label="Длина перехода">
+                            <option value="1">1 с</option>
+                            <option value="2">2 с</option>
+                            <option value="3">3 с</option>
+                            <option value="4">4 с</option>
+                            <option value="5">5 с</option>
+                            <option value="6">6 с</option>
+                            <option value="7">7 с</option>
+                            <option value="8">8 с</option>
+                            <option value="9">9 с</option>
+                            <option value="10">10 с</option>
+                            <option value="11">11 с</option>
+                            <option value="12">12 с</option>
+                        </select>
+                    </div>
+                </section>
+
+                <section class="section" id="home" hidden>
+                    <h2>Главная</h2>
+                    <div class="group">Полки</div>
+                    <label class="row"><span class="text">Больше того, что тебе нравится</span><span class="toggle"><input type="checkbox" id="homeMore" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Недавно играло</span><span class="toggle"><input type="checkbox" id="homeRecent" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Миксы для тебя</span><span class="toggle"><input type="checkbox" id="homeMixed" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Станции</span><span class="toggle"><input type="checkbox" id="homeStations" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">В тренде по жанрам</span><span class="toggle"><input type="checkbox" id="homeTrending" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Для тебя</span><span class="toggle"><input type="checkbox" id="homeMade" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Подборки SoundCloud</span><span class="toggle"><input type="checkbox" id="homeCurated" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Альбомы для тебя</span><span class="toggle"><input type="checkbox" id="homeAlbums" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Лайкнули</span><span class="toggle"><input type="checkbox" id="homeLiked" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Артисты, за которыми стоит следить</span><span class="toggle"><input type="checkbox" id="homeBuzzing" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Голосовые от артистов</span><span class="toggle"><input type="checkbox" id="homeVoiceNotes" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Новая музыка от артистов</span><span class="toggle"><input type="checkbox" id="homeNewMusic" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Другие полки</span><span class="toggle"><input type="checkbox" id="homeOther" /><span class="slider"></span></span></label>
+                    <div class="group">Правая колонка</div>
+                    <label class="row"><span class="text">Новые треки</span><span class="toggle"><input type="checkbox" id="homeNewTracks" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Кого послушать</span><span class="toggle"><input type="checkbox" id="homeFollow" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">Лайки</span><span class="toggle"><input type="checkbox" id="homeLikes" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">История прослушивания</span><span class="toggle"><input type="checkbox" id="homeHistory" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text">SoundCloud на телефоне и подвал</span><span class="toggle"><input type="checkbox" id="homeMobile" /><span class="slider"></span></span></label>
+                </section>
+
+                <section class="section" id="island" hidden>
+                    <h2>Остров</h2>
+                    <p class="hint pad" id="islandUnavailable" hidden>Остров есть только в версии для Windows</p>
+                    <label class="row"><span class="text"><span>Показывать остров</span><span class="hint">Чёрная плашка сверху экрана, как Dynamic Island у iPhone: что играет, наведи — раскроется управление. Правый клик — меню</span></span><span class="toggle"><input type="checkbox" data-island="enabled" /><span class="slider"></span></span></label>
+                    <div class="island-fields" id="islandFields">
+                        <div class="group">Вид</div>
                         <div class="row">
-                            <span class="text">Язык</span>
-                            <select id="siteLanguage" class="input" aria-label="Язык" data-segmented>
-                                <option value="ru" data-no-i18n>Русский</option>
-                                <option value="en">English</option>
+                            <span class="text"><span>Оформление</span><span class="hint">Стекло — по умолчанию</span></span>
+                            <select class="input" data-island="look" aria-label="Оформление" data-segmented>
+                                <option value="glass">Стекло</option>
+                                <option value="black">Чёрный</option>
+                                <option value="white">Белый</option>
+                                <option value="color">Свой цвет</option>
+                                <option value="gradient">Градиент</option>
                             </select>
                         </div>
-                        <label class="row"><span class="text">Сворачивать в трей</span><span class="toggle"><input type="checkbox" id="minimizeToTray" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Кнопки навигации в шапке</span><span class="toggle"><input type="checkbox" id="navigationControlsEnabled" /><span class="slider"></span></span></label>
-                    </section>
-
-                    <section class="section" id="appearance" hidden>
-                        <h2>Оформление</h2>
-                        <div class="row"><span class="text"><span>Слабый компьютер?</span><span class="hint">Режим эффектов и меньше анимаций собраны во вкладке «Оптимизация»</span></span><button type="button" class="btn" data-goto="optimize">Открыть</button></div>
-                        <label class="row"><span class="text"><span>Новогодняя тема</span><span class="hint">Снег, гирлянда и иней. Сама включается с 15 декабря по 14 января</span></span><span class="toggle"><input type="checkbox" id="winterTheme" /><span class="slider"></span></span></label>
-                        <div class="group">Переливы за сайтом</div>
-                        <div class="fx-grid" id="fxEffects" role="radiogroup" aria-label="Эффект фона">
-                            <button type="button" class="fx-card" data-effect="liquid" role="radio"><span class="fx-prev fx-liquid"></span><b>Жидкость</b><small>Перетекающий мрамор</small></button>
-                            <button type="button" class="fx-card" data-effect="aurora" role="radio"><span class="fx-prev fx-aurora"></span><b>Сияние</b><small>Северное небо</small></button>
-                            <button type="button" class="fx-card" data-effect="mesh" role="radio"><span class="fx-prev fx-mesh"></span><b>Сетка</b><small>Мягкие пятна цвета</small></button>
-                            <button type="button" class="fx-card" data-effect="silk" role="radio"><span class="fx-prev fx-silk"></span><b>Шёлк</b><small>Складки с бликами</small></button>
-                            <button type="button" class="fx-card" data-effect="nebula" role="radio"><span class="fx-prev fx-nebula"></span><b>Туманность</b><small>Космическая пыль</small></button>
-                            <button type="button" class="fx-card" data-effect="contour" role="radio"><span class="fx-prev fx-contour"></span><b>Контуры</b><small>Живая топокарта</small></button>
-                            <button type="button" class="fx-card" data-effect="off" role="radio"><span class="fx-prev fx-off"></span><b>Без фона</b><small>Сплошной тёмный</small></button>
-                        </div>
-                        <div class="group">Палитра</div>
-                        <div class="pal-row" id="fxPalettes" role="radiogroup" aria-label="Палитра">
-                            <button type="button" class="pal" data-palette="cover" role="radio" title="Из обложки играющего трека"><span class="pal-dot pal-cover"></span>Обложка</button>
-                            <button type="button" class="pal" data-palette="aurum" role="radio"><span class="pal-dot" style="--a:#2350ff;--b:#0b1540;--c:#6f8bff"></span>Аурум</button>
-                            <button type="button" class="pal" data-palette="ocean" role="radio"><span class="pal-dot" style="--a:#1b4dff;--b:#0a1f7a;--c:#2fb8ff"></span>Океан</button>
-                            <button type="button" class="pal" data-palette="sunset" role="radio"><span class="pal-dot" style="--a:#ff5e3a;--b:#ff2d87;--c:#ffb347"></span>Закат</button>
-                            <button type="button" class="pal" data-palette="emerald" role="radio"><span class="pal-dot" style="--a:#00c48c;--b:#0a6b6b;--c:#7dffb3"></span>Изумруд</button>
-                            <button type="button" class="pal" data-palette="violet" role="radio"><span class="pal-dot" style="--a:#8a3cff;--b:#3a0ca3;--c:#ff5cf0"></span>Фиалка</button>
-                            <button type="button" class="pal" data-palette="ember" role="radio"><span class="pal-dot" style="--a:#ff5500;--b:#8a1c00;--c:#ffb000"></span>Угли</button>
-                            <button type="button" class="pal" data-palette="sakura" role="radio"><span class="pal-dot" style="--a:#ff8ab8;--b:#7a4cff;--c:#ffd1e3"></span>Сакура</button>
-                            <button type="button" class="pal" data-palette="mono" role="radio"><span class="pal-dot" style="--a:#9aa4b8;--b:#2a2f3a;--c:#e6ebf5"></span>Графит</button>
-                            <button type="button" class="pal" data-palette="custom" role="radio"><span class="pal-dot pal-custom" id="palCustomDot"></span>Свои</button>
-                        </div>
-                        <div class="row pal-custom-row" id="palCustomRow" hidden>
-                            <span class="text">Свои цвета</span>
-                            <span class="color-set">
-                                <input type="color" id="fxColor1" aria-label="Цвет 1" />
-                                <input type="color" id="fxColor2" aria-label="Цвет 2" />
-                                <input type="color" id="fxColor3" aria-label="Цвет 3" />
-                            </span>
-                        </div>
-                        <div class="group">Движение и свет</div>
-                        <div class="row range-row"><span class="text"><span>Интенсивность бита</span><span class="hint">Вспышки, тряска и разгон под бит; 0 выключает. Тот же ползунок у кнопки эффектов в плеере</span></span><input type="range" min="0" max="100" data-fx="beat" aria-label="Интенсивность бита" /><output data-out="beat"></output></div>
-                        <div class="row range-row"><span class="text">Скорость</span><input type="range" min="0" max="100" data-fx="speed" aria-label="Скорость" /><output data-out="speed"></output></div>
-                        <div class="row range-row"><span class="text">Яркость</span><input type="range" min="0" max="100" data-fx="intensity" aria-label="Яркость" /><output data-out="intensity"></output></div>
-                        <div class="row range-row"><span class="text">Зерно</span><input type="range" min="0" max="100" data-fx="grain" aria-label="Зерно" /><output data-out="grain"></output></div>
-                        <label class="row"><span class="text"><span>Тише на паузе</span><span class="hint">Без музыки переливы замедляются и притухают</span></span><span class="toggle"><input type="checkbox" data-fx="calmOnPause" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text"><span>Тянется за курсором</span><span class="hint">Лёгкий параллакс фона</span></span><span class="toggle"><input type="checkbox" data-fx="parallax" /><span class="slider"></span></span></label>
-                        <div class="group">Интерфейс</div>
-                        <div class="row range-row"><span class="text">Плотность стекла</span><input type="range" min="0" max="100" data-fx="glass" aria-label="Плотность стекла" /><output data-out="glass"></output></div>
-                        <div class="row range-row"><span class="text">Размытие под стеклом</span><input type="range" min="0" max="40" data-fx="blur" aria-label="Размытие" /><output data-out="blur"></output></div>
-                        <div class="row range-row"><span class="text">Скругления</span><input type="range" min="0" max="24" data-fx="radius" aria-label="Скругления" /><output data-out="radius"></output></div>
-                        <label class="row"><span class="text"><span>Звук лайка</span><span class="hint">Мягкий колокольчик на лайк и тихая нота на дизлайк</span></span><span class="toggle"><input type="checkbox" data-fx="likeSound" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text"><span>Анимации наведения</span><span class="hint">Карточки приподнимаются, кнопки пружинят</span></span><span class="toggle"><input type="checkbox" data-fx="hoverMotion" /><span class="slider"></span></span></label>
+                        <div class="row" id="islandColorRow" hidden><span class="text">Цвет</span><input type="color" class="input swatch" data-island="color" aria-label="Цвет плашки" /></div>
+                        <div class="row" id="islandColor2Row" hidden><span class="text">Второй цвет градиента</span><input type="color" class="input swatch" data-island="color2" aria-label="Второй цвет градиента" /></div>
+                        <div class="row range-row" id="islandOpacityRow" hidden><span class="text"><span>Непрозрачность плашки</span><span class="hint">Сквозь плашку виден экран. У стекла своя прозрачность</span></span><input type="range" min="0.3" max="1" step="0.05" data-island="opacity" aria-label="Непрозрачность плашки" /><output id="islandOpacityOut"></output></div>
+                        <div class="group">Где</div>
                         <div class="row">
-                            <span class="text"><span>Качество</span><span class="hint">«Эко» бережёт батарею и видеокарту</span></span>
-                            <select class="input" data-fx="quality" aria-label="Качество" data-segmented>
-                                <option value="eco">Эко</option>
-                                <option value="balanced">Баланс</option>
-                                <option value="high">Максимум</option>
+                            <span class="text">Положение</span>
+                            <select class="input" data-island="position" aria-label="Положение" data-segmented>
+                                <option value="left">Слева</option>
+                                <option value="center">По центру</option>
+                                <option value="right">Справа</option>
                             </select>
                         </div>
-                        <div class="row"><span class="text hint">Изменения видны сразу за этим окном</span><button type="button" class="btn" id="fxReset">Сбросить</button></div>
-                    </section>
+                        <div class="row">
+                            <span class="text">Экран</span>
+                            <select class="input" data-island="display" aria-label="Экран" data-segmented>
+                                <option value="primary">Основной</option>
+                                <option value="app">Где окно клиента</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <span class="text">Размер</span>
+                            <select class="input" data-island="size" aria-label="Размер" data-segmented>
+                                <option value="small">Компактный</option>
+                                <option value="normal">Обычный</option>
+                                <option value="large">Крупный</option>
+                            </select>
+                        </div>
+                        <div class="row">
+                            <span class="text"><span>Раскрытая плашка</span><span class="hint">С большой обложкой и её размытым светом на фоне, как в режиме роликов</span></span>
+                            <select class="input" data-island="layout" aria-label="Раскрытая плашка" data-segmented>
+                                <option value="classic">Обычная</option>
+                                <option value="cover">Большая обложка</option>
+                            </select>
+                        </div>
+                        <label class="row"><span class="text"><span>Текст песни</span><span class="hint">С большой обложкой: текущая строка и следующая, если для трека нашёлся текст со временем</span></span><span class="toggle"><input type="checkbox" data-island="showLyrics" /><span class="slider"></span></span></label>
+                        <div class="row">
+                            <span class="text"><span>Где текст</span><span class="hint">Кнопка с нотой на плашке переключает по кругу: поверх обложки, строкой, выключен</span></span>
+                            <select class="input" data-island="lyricsStyle" aria-label="Где текст" data-segmented>
+                                <option value="over">Поверх обложки</option>
+                                <option value="line">Строкой под названием</option>
+                            </select>
+                        </div>
+                        <div class="row" id="islandPlaced" hidden><span class="text"><span>Перетащен на своё место</span><span class="hint">Плашку можно таскать мышью на любой экран. Рядом с обычным местом она прилипает обратно</span></span><button type="button" class="btn" id="islandReset">Вернуть на место</button></div>
+                        <div class="row range-row"><span class="text"><span>Отступ сверху</span><span class="hint">Сдвинь ниже, если плашка закрывает вкладки браузера</span></span><input type="range" min="0" max="48" step="2" data-island="offset" aria-label="Отступ сверху" /><output id="islandOffsetOut"></output></div>
+                        <div class="group">Как ведёт себя</div>
+                        <label class="row"><span class="text"><span>Раскрывать при наведении</span><span class="hint">Иначе раскрывается кликом</span></span><span class="toggle"><input type="checkbox" data-island="expandOnHover" /><span class="slider"></span></span></label>
+                        <label class="row"><span class="text"><span>Показывать новый трек</span><span class="hint">При смене трека плашка раскрывается на пару секунд</span></span><span class="toggle"><input type="checkbox" data-island="announceTrack" /><span class="slider"></span></span></label>
+                        <label class="row"><span class="text">Название в свёрнутой плашке</span><span class="toggle"><input type="checkbox" data-island="showTitle" /><span class="slider"></span></span></label>
+                        <div class="group">Когда прятать</div>
+                        <label class="row"><span class="text"><span>В играх и видео во весь экран</span><span class="hint">Плашка уходит, пока на её экране что-то развёрнуто на весь экран</span></span><span class="toggle"><input type="checkbox" data-island="hideFullscreen" /><span class="slider"></span></span></label>
+                        <label class="row"><span class="text"><span>Когда открыт клиент</span><span class="hint">В самом клиенте и так видно, что играет</span></span><span class="toggle"><input type="checkbox" data-island="hideInApp" /><span class="slider"></span></span></label>
+                        <label class="row"><span class="text"><span>На паузе</span><span class="hint">Через 20 секунд паузы</span></span><span class="toggle"><input type="checkbox" data-island="hideWhenPaused" /><span class="slider"></span></span></label>
+                        <p class="hint pad">С новогодней темой в острове идёт снег</p>
+                    </div>
+                </section>
 
-                    <section class="section" id="soundcloud" hidden>
-                        <h2>SoundCloud</h2>
-                        <label class="row"><span class="text">Блокировать рекламу</span><span class="toggle"><input type="checkbox" id="adBlocker" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Скрывать рекламные блоки</span><span class="toggle"><input type="checkbox" id="hidePromotions" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Скрывать концерты поблизости</span><span class="toggle"><input type="checkbox" id="hideEventsNearYou" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Скрывать предложения Artist Pro</span><span class="toggle"><input type="checkbox" id="hideArtistUpsells" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Скрывать Go+, Artist Studio и загрузку в шапке</span><span class="toggle"><input type="checkbox" id="hideHeaderExtras" /><span class="slider"></span></span></label>
+                <section class="section" id="wave" hidden>
+                    <h2>Моя волна</h2>
+                    <label class="row"><span class="text">Показывать на главной</span><span class="toggle"><input type="checkbox" id="homeWave" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text"><span>Без песен на русском</span><span class="hint">Волна, подборки и поиск словами не ставят песни на русском. «Моя музыка» играет как есть</span></span><span class="toggle"><input type="checkbox" id="waveNoRussian" /><span class="slider"></span></span></label>
+                    <div class="group">Настроить волну</div>
+                    <p class="hint pad">Пишешь в поле шапки в режиме «Волна», что хочешь услышать, и волна подстраивается. Актуальные треки клиент берёт из открытых плейлистов и чартов, модель помогает понять сложный запрос</p>
+                    <label class="row"><span class="text"><span>Искать актуальное в интернете</span><span class="hint">Открытые плейлисты и чарты Deezer, без аккаунта и ключа</span></span><span class="toggle"><input type="checkbox" id="vibeWeb" /><span class="slider"></span></span></label>
+                    <div class="row">
+                        <span class="text">Провайдер</span>
+                        <select class="input" id="aiProvider" aria-label="Провайдер">
+                            <option value="off">Без модели</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="anthropic">Anthropic</option>
+                            <option value="openrouter">OpenRouter</option>
+                            <option value="groq">Groq</option>
+                            <option value="ollama">Ollama (на компьютере)</option>
+                            <option value="custom">Свой адрес</option>
+                        </select>
+                    </div>
+                    <div class="ai-fields" id="aiFields" hidden>
+                        <div class="row"><span class="text">Ключ</span><input type="password" class="input wide" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Вставь ключ API" data-no-i18n /></div>
+                        <div class="row"><span class="text">Модель</span><input type="text" class="input wide" id="aiModel" autocomplete="off" spellcheck="false" data-no-i18n /></div>
+                        <div class="row"><span class="text">Адрес</span><input type="text" class="input wide" id="aiBaseUrl" autocomplete="off" spellcheck="false" data-no-i18n /></div>
+                        <div class="row"><span class="text hint" id="aiStatus" aria-live="polite" data-no-i18n></span><span class="backup-actions"><button type="button" class="btn" id="aiTest">Проверить</button><button type="button" class="btn solid" id="aiSave">Сохранить</button></span></div>
+                    </div>
+                    <details class="fold">
+                        <summary class="row">
+                            <span class="text">Не нравится</span>
+                            <span class="fold-side"><span id="waveExcludedTracksCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
+                        </summary>
+                        <div class="excluded sub" id="waveExcludedTracks" data-no-i18n></div>
+                    </details>
+                    <details class="fold">
+                        <summary class="row">
+                            <span class="text">Скрытые аккаунты</span>
+                            <span class="fold-side"><span id="waveExcludedArtistsCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
+                        </summary>
+                        <div class="excluded sub" id="waveExcludedArtists" data-no-i18n></div>
+                    </details>
+                    <details class="fold">
+                        <summary class="row">
+                            <span class="text">Не сейчас</span>
+                            <span class="fold-side"><span id="waveLaterCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
+                        </summary>
+                        <div class="excluded sub" id="waveLater" data-no-i18n></div>
+                    </details>
+                    <details class="fold">
+                        <summary class="row">
+                            <span class="text">Больше такого</span>
+                            <span class="fold-side"><span id="waveMoreCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
+                        </summary>
+                        <div class="excluded sub" id="waveMore" data-no-i18n></div>
+                    </details>
+                    <details class="fold">
+                        <summary class="row">
+                            <span class="text"><span>Только эта версия</span><span class="hint">Другие версии этих песен не попадают в волну и радар</span></span>
+                            <span class="fold-side"><span id="waveFamiliesCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
+                        </summary>
+                        <div class="excluded sub" id="waveFamilies" data-no-i18n></div>
+                    </details>
+                    <div class="group">Радар релизов</div>
+                    <div class="row">
+                        <span class="text"><span>День выпуска</span><span class="hint">Если клиент был закрыт, выпуск соберётся при следующем запуске</span></span>
+                        <select id="radarDay" class="input" aria-label="День выпуска">
+                            <option value="1">Понедельник</option>
+                            <option value="2">Вторник</option>
+                            <option value="3">Среда</option>
+                            <option value="4">Четверг</option>
+                            <option value="5">Пятница</option>
+                            <option value="6">Суббота</option>
+                            <option value="0">Воскресенье</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <span class="text">Время выпуска</span>
+                        <input type="time" id="radarTime" class="input time" step="60" aria-label="Время выпуска" />
+                    </div>
+                    <div class="row">
+                        <span class="text">Часовой пояс</span>
+                        <select id="radarZone" class="input" aria-label="Часовой пояс" data-no-i18n></select>
+                    </div>
+                </section>
+
+                <section class="section" id="jam" hidden>
+                    <h2>Джем</h2>
+                    <p class="hint pad">Слушать вместе с другом: кнопка «С другом» рядом с громкостью или Ctrl+Shift+J</p>
+                    <div class="row"><span class="text"><span>Сервер джемов</span><span class="hint">Пусто — адрес, вшитый в клиент</span></span><input type="url" class="input wide" id="jamServer" placeholder="https://sc2-jam.имя.workers.dev" aria-label="Адрес сервера джемов" autocomplete="off" spellcheck="false" /></div>
+                </section>
+
+                <section class="section" id="optimize" hidden>
+                    <h2>Оптимизация</h2>
+                    <p class="hint pad">Если клиент тормозит или греет компьютер, начни с режима эффектов. Остальное можно оставить как есть</p>
+                    <div class="group">Эффекты</div>
+                    <div class="row">
+                        <span class="text"><span>Режим эффектов</span><span class="hint">«Облегчённо» и «Супер лайт» снимают нагрузку с видеокарты; «Без эффектов»: простой тёмный вид, без переливов, размытия и анимаций</span></span>
+                        <select class="input" id="effectsMode" aria-label="Режим эффектов" data-segmented>
+                            <option value="full">Полные эффекты</option>
+                            <option value="light">Облегчённо</option>
+                            <option value="solid">Супер лайт</option>
+                            <option value="off">Без эффектов</option>
+                        </select>
+                    </div>
+                    <label class="row"><span class="text"><span>Меньше анимаций</span><span class="hint">Интерфейс двигается меньше и спокойнее</span></span><span class="toggle"><input type="checkbox" id="reduceMotion" /><span class="slider"></span></span></label>
+                    <label class="row"><span class="text"><span>Не ограничивать кадры, если окно не выбрано</span><span class="hint">Больше нагрузки на видеокарту и процессор, когда окно свёрнуто или не в фокусе. Выключено: фон замирает, пока ты в другом окне</span></span><span class="toggle"><input type="checkbox" data-fx="keepFramesUnfocused" /><span class="slider"></span></span></label>
+                    <div class="group">Видеокарта</div>
+                    <div class="row">
+                        <span class="text"><span>Совместимость NVIDIA</span><span class="hint">Помогает, если на видеокарте NVIDIA мигает или пропадает картинка. Применится после перезапуска</span><span class="hint" id="gpuCompatibilityStatus" data-no-i18n aria-live="polite"></span></span>
+                        <select id="gpuCompatibilityMode" class="input" aria-label="Совместимость NVIDIA" data-segmented>
+                            <option value="auto">Автоматически</option>
+                            <option value="on">Включено</option>
+                            <option value="off">Выключено</option>
+                        </select>
+                    </div>
+                    <div class="group">Память</div>
+                    <p class="hint pad">Клиент сам следит за памятью страницы SoundCloud. Если она сильно разрастается, страница тихо перезагружается: сначала когда ты не слушаешь или окно скрыто, в крайнем случае сразу. Так клиент не тормозит на слабом компьютере после долгой работы. Менять тут нечего</p>
+                </section>
+
+                <section class="section" id="discord" hidden>
+                    <h2>Discord</h2>
+                    <label class="row"><span class="text">Показывать трек в статусе</span><span class="toggle"><input type="checkbox" id="discordRichPresence" /><span class="slider"></span></span></label>
+                    <div class="sub" id="discordDetails">
                         <label class="row">
-                            <span class="text"><span>Перемешивать всю очередь</span><span class="hint">Сам SoundCloud перемешивает только загруженные треки</span></span>
-                            <span class="toggle"><input type="checkbox" id="fullShuffle" /><span class="slider"></span></span>
+                            <span class="text"><span>Инкогнито</span><span class="hint">Ctrl+Shift+N</span></span>
+                            <span class="toggle"><input type="checkbox" id="discordIncognito" /><span class="slider"></span></span>
                         </label>
+                        <label class="row"><span class="text">Значок SoundCloud на обложке</span><span class="toggle"><input type="checkbox" id="displaySCSmallIcon" /><span class="slider"></span></span></label>
+                        <label class="row"><span class="text">Значок GitHub со ссылкой на клиент</span><span class="toggle"><input type="checkbox" id="displayGithubLink" /><span class="slider"></span></span></label>
+                        <label class="row"><span class="text">Кнопка перехода к треку</span><span class="toggle"><input type="checkbox" id="displayButtons" /><span class="slider"></span></span></label>
                         <label class="row">
-                            <span class="text"><span>Пропускать тишину в начале и конце трека</span><span class="hint">По форме волны: тихое вступление и тихий хвост проматываются</span></span>
-                            <span class="toggle"><input type="checkbox" id="quietEdges" /><span class="slider"></span></span>
+                            <span class="text"><span>Вторая строка под ником</span><span class="hint">Drake вместо SoundCloud</span></span>
+                            <span class="toggle"><input type="checkbox" id="useArtistInStatusLineToggle" /><span class="slider"></span></span>
                         </label>
-                        <label class="row">
-                            <span class="text"><span>Плавный переход между треками</span><span class="hint">Последние секунды трека затихают, следующий вступает поверх них</span></span>
-                            <span class="toggle"><input type="checkbox" id="crossfade" /><span class="slider"></span></span>
-                        </label>
-                        <div class="row">
-                            <span class="text">Длина перехода</span>
-                            <select id="crossfadeSeconds" class="input" aria-label="Длина перехода">
-                                <option value="1">1 с</option>
-                                <option value="2">2 с</option>
-                                <option value="3">3 с</option>
-                                <option value="4">4 с</option>
-                                <option value="5">5 с</option>
-                                <option value="6">6 с</option>
-                                <option value="7">7 с</option>
-                                <option value="8">8 с</option>
-                                <option value="9">9 с</option>
-                                <option value="10">10 с</option>
-                                <option value="11">11 с</option>
-                                <option value="12">12 с</option>
-                            </select>
+                        <div class="group">Строки карточки</div>
+                        <div class="template-grid">
+                            <label for="discordLine1">Первая</label>
+                            <input type="text" class="input" id="discordLine1" maxlength="256" autocomplete="off" spellcheck="false" />
+                            <label for="discordLine2">Вторая</label>
+                            <input type="text" class="input" id="discordLine2" maxlength="256" autocomplete="off" spellcheck="false" />
+                            <label for="discordCoverText">На обложке</label>
+                            <input type="text" class="input" id="discordCoverText" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Подсказка при наведении" />
                         </div>
-                    </section>
-
-                    <section class="section" id="home" hidden>
-                        <h2>Главная</h2>
-                        <div class="group">Полки</div>
-                        <label class="row"><span class="text">Больше того, что тебе нравится</span><span class="toggle"><input type="checkbox" id="homeMore" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Недавно играло</span><span class="toggle"><input type="checkbox" id="homeRecent" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Миксы для тебя</span><span class="toggle"><input type="checkbox" id="homeMixed" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Станции</span><span class="toggle"><input type="checkbox" id="homeStations" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">В тренде по жанрам</span><span class="toggle"><input type="checkbox" id="homeTrending" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Для тебя</span><span class="toggle"><input type="checkbox" id="homeMade" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Подборки SoundCloud</span><span class="toggle"><input type="checkbox" id="homeCurated" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Альбомы для тебя</span><span class="toggle"><input type="checkbox" id="homeAlbums" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Лайкнули</span><span class="toggle"><input type="checkbox" id="homeLiked" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Артисты, за которыми стоит следить</span><span class="toggle"><input type="checkbox" id="homeBuzzing" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Голосовые от артистов</span><span class="toggle"><input type="checkbox" id="homeVoiceNotes" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Новая музыка от артистов</span><span class="toggle"><input type="checkbox" id="homeNewMusic" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Другие полки</span><span class="toggle"><input type="checkbox" id="homeOther" /><span class="slider"></span></span></label>
-                        <div class="group">Правая колонка</div>
-                        <label class="row"><span class="text">Новые треки</span><span class="toggle"><input type="checkbox" id="homeNewTracks" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Кого послушать</span><span class="toggle"><input type="checkbox" id="homeFollow" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">Лайки</span><span class="toggle"><input type="checkbox" id="homeLikes" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">История прослушивания</span><span class="toggle"><input type="checkbox" id="homeHistory" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text">SoundCloud на телефоне и подвал</span><span class="toggle"><input type="checkbox" id="homeMobile" /><span class="slider"></span></span></label>
-                    </section>
-
-                    <section class="section" id="island" hidden>
-                        <h2>Остров</h2>
-                        <p class="hint pad" id="islandUnavailable" hidden>Остров есть только в версии для Windows</p>
-                        <label class="row"><span class="text"><span>Показывать остров</span><span class="hint">Чёрная плашка сверху экрана, как Dynamic Island у iPhone: что играет, наведи — раскроется управление. Правый клик — меню</span></span><span class="toggle"><input type="checkbox" data-island="enabled" /><span class="slider"></span></span></label>
-                        <div class="island-fields" id="islandFields">
-                            <div class="group">Вид</div>
-                            <div class="row">
-                                <span class="text"><span>Оформление</span><span class="hint">Стекло — по умолчанию</span></span>
-                                <select class="input" data-island="look" aria-label="Оформление" data-segmented>
-                                    <option value="glass">Стекло</option>
-                                    <option value="black">Чёрный</option>
-                                    <option value="white">Белый</option>
-                                    <option value="color">Свой цвет</option>
-                                    <option value="gradient">Градиент</option>
-                                </select>
-                            </div>
-                            <div class="row" id="islandColorRow" hidden><span class="text">Цвет</span><input type="color" class="input swatch" data-island="color" aria-label="Цвет плашки" /></div>
-                            <div class="row" id="islandColor2Row" hidden><span class="text">Второй цвет градиента</span><input type="color" class="input swatch" data-island="color2" aria-label="Второй цвет градиента" /></div>
-                            <div class="row range-row" id="islandOpacityRow" hidden><span class="text"><span>Непрозрачность плашки</span><span class="hint">Сквозь плашку виден экран. У стекла своя прозрачность</span></span><input type="range" min="0.3" max="1" step="0.05" data-island="opacity" aria-label="Непрозрачность плашки" /><output id="islandOpacityOut"></output></div>
-                            <div class="group">Где</div>
-                            <div class="row">
-                                <span class="text">Положение</span>
-                                <select class="input" data-island="position" aria-label="Положение" data-segmented>
-                                    <option value="left">Слева</option>
-                                    <option value="center">По центру</option>
-                                    <option value="right">Справа</option>
-                                </select>
-                            </div>
-                            <div class="row">
-                                <span class="text">Экран</span>
-                                <select class="input" data-island="display" aria-label="Экран" data-segmented>
-                                    <option value="primary">Основной</option>
-                                    <option value="app">Где окно клиента</option>
-                                </select>
-                            </div>
-                            <div class="row">
-                                <span class="text">Размер</span>
-                                <select class="input" data-island="size" aria-label="Размер" data-segmented>
-                                    <option value="small">Компактный</option>
-                                    <option value="normal">Обычный</option>
-                                    <option value="large">Крупный</option>
-                                </select>
-                            </div>
-                            <div class="row">
-                                <span class="text"><span>Раскрытая плашка</span><span class="hint">С большой обложкой и её размытым светом на фоне, как в режиме роликов</span></span>
-                                <select class="input" data-island="layout" aria-label="Раскрытая плашка" data-segmented>
-                                    <option value="classic">Обычная</option>
-                                    <option value="cover">Большая обложка</option>
-                                </select>
-                            </div>
-                            <label class="row"><span class="text"><span>Текст песни</span><span class="hint">С большой обложкой: текущая строка и следующая, если для трека нашёлся текст со временем</span></span><span class="toggle"><input type="checkbox" data-island="showLyrics" /><span class="slider"></span></span></label>
-                            <div class="row">
-                                <span class="text"><span>Где текст</span><span class="hint">Кнопка с нотой на плашке переключает по кругу: поверх обложки, строкой, выключен</span></span>
-                                <select class="input" data-island="lyricsStyle" aria-label="Где текст" data-segmented>
-                                    <option value="over">Поверх обложки</option>
-                                    <option value="line">Строкой под названием</option>
-                                </select>
-                            </div>
-                            <div class="row" id="islandPlaced" hidden><span class="text"><span>Перетащен на своё место</span><span class="hint">Плашку можно таскать мышью на любой экран. Рядом с обычным местом она прилипает обратно</span></span><button type="button" class="btn" id="islandReset">Вернуть на место</button></div>
-                            <div class="row range-row"><span class="text"><span>Отступ сверху</span><span class="hint">Сдвинь ниже, если плашка закрывает вкладки браузера</span></span><input type="range" min="0" max="48" step="2" data-island="offset" aria-label="Отступ сверху" /><output id="islandOffsetOut"></output></div>
-                            <div class="group">Как ведёт себя</div>
-                            <label class="row"><span class="text"><span>Раскрывать при наведении</span><span class="hint">Иначе раскрывается кликом</span></span><span class="toggle"><input type="checkbox" data-island="expandOnHover" /><span class="slider"></span></span></label>
-                            <label class="row"><span class="text"><span>Показывать новый трек</span><span class="hint">При смене трека плашка раскрывается на пару секунд</span></span><span class="toggle"><input type="checkbox" data-island="announceTrack" /><span class="slider"></span></span></label>
-                            <label class="row"><span class="text">Название в свёрнутой плашке</span><span class="toggle"><input type="checkbox" data-island="showTitle" /><span class="slider"></span></span></label>
-                            <div class="group">Когда прятать</div>
-                            <label class="row"><span class="text"><span>В играх и видео во весь экран</span><span class="hint">Плашка уходит, пока на её экране что-то развёрнуто на весь экран</span></span><span class="toggle"><input type="checkbox" data-island="hideFullscreen" /><span class="slider"></span></span></label>
-                            <label class="row"><span class="text"><span>Когда открыт клиент</span><span class="hint">В самом клиенте и так видно, что играет</span></span><span class="toggle"><input type="checkbox" data-island="hideInApp" /><span class="slider"></span></span></label>
-                            <label class="row"><span class="text"><span>На паузе</span><span class="hint">Через 20 секунд паузы</span></span><span class="toggle"><input type="checkbox" data-island="hideWhenPaused" /><span class="slider"></span></span></label>
-                            <p class="hint pad">С новогодней темой в острове идёт снег</p>
+                        <div class="tokens" id="discordTokens">
+                            <button type="button" class="token" data-token="{track}" title="Название трека">{track}</button>
+                            <button type="button" class="token" data-token="{artist}" title="Артист">{artist}</button>
+                            <button type="button" class="token" data-token="{genre}" title="Жанр">{genre}</button>
+                            <button type="button" class="token" data-token="{wave}" title="Моя волна, если трек из неё">{wave}</button>
+                            <button type="button" class="token" data-token="{plays}" title="Прослушивания">{plays}</button>
+                            <button type="button" class="token" data-token="{likes}" title="Лайки">{likes}</button>
+                            <button type="button" class="text-btn" id="discordTemplateReset">Как было</button>
                         </div>
-                    </section>
-
-                    <section class="section" id="wave" hidden>
-                        <h2>Моя волна</h2>
-                        <label class="row"><span class="text">Показывать на главной</span><span class="toggle"><input type="checkbox" id="homeWave" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text"><span>Без песен на русском</span><span class="hint">Волна, подборки и поиск словами не ставят песни на русском. «Моя музыка» играет как есть</span></span><span class="toggle"><input type="checkbox" id="waveNoRussian" /><span class="slider"></span></span></label>
-                        <div class="group">Настроить волну</div>
-                        <p class="hint pad">Над волной есть строка: пишешь, что хочешь услышать, и волна подстраивается. Актуальные треки клиент берёт из открытых плейлистов и чартов, модель помогает понять сложный запрос</p>
-                        <label class="row"><span class="text"><span>Искать актуальное в интернете</span><span class="hint">Открытые плейлисты и чарты Deezer, без аккаунта и ключа</span></span><span class="toggle"><input type="checkbox" id="vibeWeb" /><span class="slider"></span></span></label>
-                        <div class="row">
-                            <span class="text">Провайдер</span>
-                            <select class="input" id="aiProvider" aria-label="Провайдер">
-                                <option value="off">Без модели</option>
-                                <option value="openai">OpenAI</option>
-                                <option value="anthropic">Anthropic</option>
-                                <option value="openrouter">OpenRouter</option>
-                                <option value="groq">Groq</option>
-                                <option value="ollama">Ollama (на компьютере)</option>
-                                <option value="custom">Свой адрес</option>
-                            </select>
+                        <div class="group">Не показывать в Discord</div>
+                        <div class="field-stack">
+                            <textarea class="input area" id="discordHiddenArtists" rows="2" maxlength="4000" spellcheck="false" placeholder="Артисты через запятую" aria-label="Артисты, которых не видно в Discord"></textarea>
                         </div>
-                        <div class="ai-fields" id="aiFields" hidden>
-                            <div class="row"><span class="text">Ключ</span><input type="password" class="input wide" id="aiKey" autocomplete="off" spellcheck="false" placeholder="Вставь ключ API" data-no-i18n /></div>
-                            <div class="row"><span class="text">Модель</span><input type="text" class="input wide" id="aiModel" autocomplete="off" spellcheck="false" data-no-i18n /></div>
-                            <div class="row"><span class="text">Адрес</span><input type="text" class="input wide" id="aiBaseUrl" autocomplete="off" spellcheck="false" data-no-i18n /></div>
-                            <div class="row"><span class="text hint" id="aiStatus" aria-live="polite" data-no-i18n></span><span class="backup-actions"><button type="button" class="btn" id="aiTest">Проверить</button><button type="button" class="btn solid" id="aiSave">Сохранить</button></span></div>
+                        <div class="field-stack">
+                            <textarea class="input area" id="discordHiddenGenres" rows="2" maxlength="4000" spellcheck="false" placeholder="Жанры через запятую" aria-label="Жанры, которых не видно в Discord"></textarea>
                         </div>
-                        <details class="fold">
-                            <summary class="row">
-                                <span class="text">Не нравится</span>
-                                <span class="fold-side"><span id="waveExcludedTracksCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
-                            </summary>
-                            <div class="excluded sub" id="waveExcludedTracks" data-no-i18n></div>
-                        </details>
-                        <details class="fold">
-                            <summary class="row">
-                                <span class="text">Скрытые аккаунты</span>
-                                <span class="fold-side"><span id="waveExcludedArtistsCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
-                            </summary>
-                            <div class="excluded sub" id="waveExcludedArtists" data-no-i18n></div>
-                        </details>
-                        <details class="fold">
-                            <summary class="row">
-                                <span class="text">Не сейчас</span>
-                                <span class="fold-side"><span id="waveLaterCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
-                            </summary>
-                            <div class="excluded sub" id="waveLater" data-no-i18n></div>
-                        </details>
-                        <details class="fold">
-                            <summary class="row">
-                                <span class="text">Больше такого</span>
-                                <span class="fold-side"><span id="waveMoreCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
-                            </summary>
-                            <div class="excluded sub" id="waveMore" data-no-i18n></div>
-                        </details>
-                        <details class="fold">
-                            <summary class="row">
-                                <span class="text"><span>Только эта версия</span><span class="hint">Другие версии этих песен не попадают в волну и радар</span></span>
-                                <span class="fold-side"><span id="waveFamiliesCount">0</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" /></svg></span>
-                            </summary>
-                            <div class="excluded sub" id="waveFamilies" data-no-i18n></div>
-                        </details>
-                        <div class="group">Радар релизов</div>
-                        <div class="row">
-                            <span class="text"><span>День выпуска</span><span class="hint">Если клиент был закрыт, выпуск соберётся при следующем запуске</span></span>
-                            <select id="radarDay" class="input" aria-label="День выпуска">
-                                <option value="1">Понедельник</option>
-                                <option value="2">Вторник</option>
-                                <option value="3">Среда</option>
-                                <option value="4">Четверг</option>
-                                <option value="5">Пятница</option>
-                                <option value="6">Суббота</option>
-                                <option value="0">Воскресенье</option>
-                            </select>
-                        </div>
-                        <div class="row">
-                            <span class="text">Время выпуска</span>
-                            <input type="time" id="radarTime" class="input time" step="60" aria-label="Время выпуска" />
-                        </div>
-                        <div class="row">
-                            <span class="text">Часовой пояс</span>
-                            <select id="radarZone" class="input" aria-label="Часовой пояс" data-no-i18n></select>
-                        </div>
-                    </section>
-
-                    <section class="section" id="jam" hidden>
-                        <h2>Джем</h2>
-                        <p class="hint pad">Слушать вместе с другом: кнопка «С другом» рядом с громкостью или Ctrl+Shift+J</p>
-                        <div class="row"><span class="text"><span>Сервер джемов</span><span class="hint">Пусто — адрес, вшитый в клиент</span></span><input type="url" class="input wide" id="jamServer" placeholder="https://sc2-jam.имя.workers.dev" aria-label="Адрес сервера джемов" autocomplete="off" spellcheck="false" /></div>
-                    </section>
-
-                    <section class="section" id="optimize" hidden>
-                        <h2>Оптимизация</h2>
-                        <p class="hint pad">Если клиент тормозит или греет компьютер, начни с режима эффектов. Остальное можно оставить как есть</p>
-                        <div class="group">Эффекты</div>
-                        <div class="row">
-                            <span class="text"><span>Режим эффектов</span><span class="hint">«Облегчённо» и «Супер лайт» снимают нагрузку с видеокарты; «Без эффектов»: простой тёмный вид, без переливов, размытия и анимаций</span></span>
-                            <select class="input" id="effectsMode" aria-label="Режим эффектов" data-segmented>
-                                <option value="full">Полные эффекты</option>
-                                <option value="light">Облегчённо</option>
-                                <option value="solid">Супер лайт</option>
-                                <option value="off">Без эффектов</option>
-                            </select>
-                        </div>
-                        <label class="row"><span class="text"><span>Меньше анимаций</span><span class="hint">Интерфейс двигается меньше и спокойнее</span></span><span class="toggle"><input type="checkbox" id="reduceMotion" /><span class="slider"></span></span></label>
-                        <label class="row"><span class="text"><span>Не ограничивать кадры, если окно не выбрано</span><span class="hint">Больше нагрузки на видеокарту и процессор, когда окно свёрнуто или не в фокусе. Выключено: фон замирает, пока ты в другом окне</span></span><span class="toggle"><input type="checkbox" data-fx="keepFramesUnfocused" /><span class="slider"></span></span></label>
-                        <div class="group">Видеокарта</div>
-                        <div class="row">
-                            <span class="text"><span>Совместимость NVIDIA</span><span class="hint">Помогает, если на видеокарте NVIDIA мигает или пропадает картинка. Применится после перезапуска</span><span class="hint" id="gpuCompatibilityStatus" data-no-i18n aria-live="polite"></span></span>
-                            <select id="gpuCompatibilityMode" class="input" aria-label="Совместимость NVIDIA" data-segmented>
-                                <option value="auto">Автоматически</option>
-                                <option value="on">Включено</option>
-                                <option value="off">Выключено</option>
-                            </select>
-                        </div>
-                        <div class="group">Память</div>
-                        <p class="hint pad">Клиент сам следит за памятью страницы SoundCloud. Если она сильно разрастается, страница тихо перезагружается: сначала когда ты не слушаешь или окно скрыто, в крайнем случае сразу. Так клиент не тормозит на слабом компьютере после долгой работы. Менять тут нечего</p>
-                    </section>
-
-                    <section class="section" id="discord" hidden>
-                        <h2>Discord</h2>
-                        <label class="row"><span class="text">Показывать трек в статусе</span><span class="toggle"><input type="checkbox" id="discordRichPresence" /><span class="slider"></span></span></label>
-                        <div class="sub" id="discordDetails">
-                            <label class="row">
-                                <span class="text"><span>Инкогнито</span><span class="hint">Ctrl+Shift+N</span></span>
-                                <span class="toggle"><input type="checkbox" id="discordIncognito" /><span class="slider"></span></span>
-                            </label>
-                            <label class="row"><span class="text">Значок SoundCloud на обложке</span><span class="toggle"><input type="checkbox" id="displaySCSmallIcon" /><span class="slider"></span></span></label>
-                            <label class="row"><span class="text">Значок GitHub со ссылкой на клиент</span><span class="toggle"><input type="checkbox" id="displayGithubLink" /><span class="slider"></span></span></label>
-                            <label class="row"><span class="text">Кнопка перехода к треку</span><span class="toggle"><input type="checkbox" id="displayButtons" /><span class="slider"></span></span></label>
-                            <label class="row">
-                                <span class="text"><span>Вторая строка под ником</span><span class="hint">Drake вместо SoundCloud</span></span>
-                                <span class="toggle"><input type="checkbox" id="useArtistInStatusLineToggle" /><span class="slider"></span></span>
-                            </label>
-                            <div class="group">Строки карточки</div>
-                            <div class="template-grid">
-                                <label for="discordLine1">Первая</label>
-                                <input type="text" class="input" id="discordLine1" maxlength="256" autocomplete="off" spellcheck="false" />
-                                <label for="discordLine2">Вторая</label>
-                                <input type="text" class="input" id="discordLine2" maxlength="256" autocomplete="off" spellcheck="false" />
-                                <label for="discordCoverText">На обложке</label>
-                                <input type="text" class="input" id="discordCoverText" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Подсказка при наведении" />
-                            </div>
-                            <div class="tokens" id="discordTokens">
-                                <button type="button" class="token" data-token="{track}" title="Название трека">{track}</button>
-                                <button type="button" class="token" data-token="{artist}" title="Артист">{artist}</button>
-                                <button type="button" class="token" data-token="{genre}" title="Жанр">{genre}</button>
-                                <button type="button" class="token" data-token="{wave}" title="Моя волна, если трек из неё">{wave}</button>
-                                <button type="button" class="token" data-token="{plays}" title="Прослушивания">{plays}</button>
-                                <button type="button" class="token" data-token="{likes}" title="Лайки">{likes}</button>
-                                <button type="button" class="text-btn" id="discordTemplateReset">Как было</button>
-                            </div>
-                            <div class="group">Не показывать в Discord</div>
-                            <div class="field-stack">
-                                <textarea class="input area" id="discordHiddenArtists" rows="2" maxlength="4000" spellcheck="false" placeholder="Артисты через запятую" aria-label="Артисты, которых не видно в Discord"></textarea>
-                            </div>
-                            <div class="field-stack">
-                                <textarea class="input area" id="discordHiddenGenres" rows="2" maxlength="4000" spellcheck="false" placeholder="Жанры через запятую" aria-label="Жанры, которых не видно в Discord"></textarea>
-                            </div>
-                            <div class="preview" id="presencePreviewContainer">
-                                <div class="preview-title">Так статус видят в Discord</div>
-                                <div class="discord-preview">
-                                    <div class="activity-section-preview" id="activitySectionPreview">
-                                        <div class="no-activity-preview" id="noActivityPreview" data-no-i18n>Сейчас ничего не играет</div>
-                                    </div>
+                        <div class="preview" id="presencePreviewContainer">
+                            <div class="preview-title">Так статус видят в Discord</div>
+                            <div class="discord-preview">
+                                <div class="activity-section-preview" id="activitySectionPreview">
+                                    <div class="no-activity-preview" id="noActivityPreview" data-no-i18n>Сейчас ничего не играет</div>
                                 </div>
                             </div>
                         </div>
-                    </section>
+                    </div>
+                </section>
 
-                    <section class="section" id="account" hidden>
-                        <h2>Аккаунт</h2>
+                <section class="section" id="account" hidden>
+                    <h2>Аккаунт</h2>
+                    <div class="controls">
+                        <select id="accountSelector" class="input" aria-label="Текущий аккаунт" data-no-i18n></select>
+                        <button id="addAccountBtn" class="icon-btn" title="Добавить аккаунт" aria-label="Добавить аккаунт">
+                            <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" /></svg>
+                        </button>
+                        <button id="logoutBtn" class="btn">Выйти</button>
+                    </div>
+                    <div class="hint pad">Смена аккаунта перезапускает клиент</div>
+                </section>
+
+                <section class="section" id="backup" hidden>
+                    <h2>Резервная копия</h2>
+                    <div class="hint pad">История прослушиваний, отметки волны, вкус, сохранённые очереди, архив радара и настройки в одном файле. Лайки, плейлисты и подписки хранит SoundCloud, вход и пароль прокси в копию не входят</div>
+                    <div class="row">
+                        <span class="text"><span>Файл копии</span><span class="hint">Лежит только там, куда ты его положишь</span></span>
+                        <span class="backup-actions">
+                            <button id="backupSave" class="btn">Сохранить копию…</button>
+                            <button id="backupRestore" class="btn">Восстановить…</button>
+                        </span>
+                    </div>
+                    <div id="backupStatus" class="hint pad" role="status"></div>
+                    <div id="backupPreview" class="backup-preview" hidden>
+                        <div id="backupSummary" class="backup-summary" data-no-i18n></div>
                         <div class="controls">
-                            <select id="accountSelector" class="input" aria-label="Текущий аккаунт" data-no-i18n></select>
-                            <button id="addAccountBtn" class="icon-btn" title="Добавить аккаунт" aria-label="Добавить аккаунт">
-                                <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" /></svg>
-                            </button>
-                            <button id="logoutBtn" class="btn">Выйти</button>
+                            <button id="backupConfirm" class="btn solid">Восстановить</button>
+                            <button id="backupCancel" class="btn">Отмена</button>
                         </div>
-                        <div class="hint pad">Смена аккаунта перезапускает клиент</div>
-                    </section>
+                    </div>
 
-                    <section class="section" id="backup" hidden>
-                        <h2>Резервная копия</h2>
-                        <div class="hint pad">История прослушиваний, отметки волны, вкус, сохранённые очереди, архив радара и настройки в одном файле. Лайки, плейлисты и подписки хранит SoundCloud, вход и пароль прокси в копию не входят</div>
-                        <div class="row">
-                            <span class="text"><span>Файл копии</span><span class="hint">Лежит только там, куда ты его положишь</span></span>
-                            <span class="backup-actions">
-                                <button id="backupSave" class="btn">Сохранить копию…</button>
-                                <button id="backupRestore" class="btn">Восстановить…</button>
-                            </span>
-                        </div>
-                        <div id="backupStatus" class="hint pad" role="status"></div>
-                        <div id="backupPreview" class="backup-preview" hidden>
-                            <div id="backupSummary" class="backup-summary" data-no-i18n></div>
-                            <div class="controls">
-                                <button id="backupConfirm" class="btn solid">Восстановить</button>
-                                <button id="backupCancel" class="btn">Отмена</button>
-                            </div>
-                        </div>
-
-                        <div class="item">
-                            <label class="row">
-                                <span class="text"><span>Автокопия раз в неделю</span><span class="hint" id="backupAutoHint" role="status">Сначала выбери папку</span></span>
-                                <span class="toggle"><input type="checkbox" id="backupAuto" disabled /><span class="slider"></span></span>
-                            </label>
-                            <div class="row">
-                                <span class="text"><span>Папка автокопии</span><span class="hint excluded-title" id="backupFolderPath" data-no-i18n></span></span>
-                                <button id="backupFolder" class="btn">Выбрать…</button>
-                            </div>
-                            <div class="hint pad">Переустановку Windows переживёт папка на другом диске или в облаке. Хранятся пять последних копий</div>
-                        </div>
-                    </section>
-
-                    <section class="section" id="proxy" hidden>
-                        <h2>Прокси</h2>
-                        <label class="row"><span class="text"><span>Подключаться через прокси</span><span class="hint">HTTP-прокси для всего клиента. Применится после перезагрузки страницы</span></span><span class="toggle"><input type="checkbox" id="proxyEnabled" /><span class="slider"></span></span></label>
-                        <div id="proxyFields" style="display: none">
-                            <div class="group">Сервер прокси</div>
-                            <div class="row"><span class="text">Адрес</span><input type="text" class="input wide" id="proxyHost" placeholder="Адрес" aria-label="Адрес прокси" autocomplete="off" spellcheck="false" /></div>
-                            <div class="row"><span class="text">Порт</span><input type="text" class="input port" id="proxyPort" placeholder="Порт" aria-label="Порт прокси" inputmode="numeric" autocomplete="off" /></div>
-                            <div class="group">Вход</div>
-                            <p class="hint pad">Логин и пароль нужны, только если прокси их просит. Пароль не попадает в резервную копию</p>
-                            <div class="row"><span class="text">Логин</span><input type="text" class="input wide" id="proxyUsername" placeholder="Логин" aria-label="Логин прокси" autocomplete="off" spellcheck="false" /></div>
-                            <div class="row"><span class="text">Пароль</span><input type="password" class="input wide" id="proxyPassword" placeholder="Пароль" aria-label="Пароль прокси" autocomplete="new-password" /></div>
-                        </div>
-                    </section>
-
-                    <section class="section" id="advanced" hidden>
-                        <h2>Дополнительно</h2>
+                    <div class="item">
                         <label class="row">
-                            <span class="text"><span>Разбирать названия треков</span><span class="hint">Отделяет артиста от названия, когда оба в одной строке</span></span>
-                            <span class="toggle"><input type="checkbox" id="trackParserEnabled" /><span class="slider"></span></span>
+                            <span class="text"><span>Автокопия раз в неделю</span><span class="hint" id="backupAutoHint" role="status">Сначала выбери папку</span></span>
+                            <span class="toggle"><input type="checkbox" id="backupAuto" disabled /><span class="slider"></span></span>
                         </label>
+                        <div class="row">
+                            <span class="text"><span>Папка автокопии</span><span class="hint excluded-title" id="backupFolderPath" data-no-i18n></span></span>
+                            <button id="backupFolder" class="btn">Выбрать…</button>
+                        </div>
+                        <div class="hint pad">Переустановку Windows переживёт папка на другом диске или в облаке. Хранятся пять последних копий</div>
+                    </div>
+                </section>
 
-                        <div class="item">
-                            <label class="row"><span class="text">Отправлять вебхук</span><span class="toggle"><input type="checkbox" id="webhookEnabled" /><span class="slider"></span></span></label>
-                            <div id="webhookFields" style="display: none">
-                                <div class="row"><span class="text">Адрес вебхука</span><input type="url" class="input wide" id="webhookUrl" placeholder="https://адрес-вебхука" aria-label="Адрес вебхука" autocomplete="off" spellcheck="false" /></div>
-                                <div class="row">
-                                    <span class="text">Когда трек проигран на</span>
-                                    <span class="inline"><input type="number" id="webhookTriggerPercentage" class="input num" min="0" max="100" step="1" value="50" aria-label="Процент проигрывания" />%</span>
-                                </div>
+                <section class="section" id="proxy" hidden>
+                    <h2>Прокси</h2>
+                    <label class="row"><span class="text"><span>Подключаться через прокси</span><span class="hint">HTTP-прокси для всего клиента. Применится после перезагрузки страницы</span></span><span class="toggle"><input type="checkbox" id="proxyEnabled" /><span class="slider"></span></span></label>
+                    <div id="proxyFields" style="display: none">
+                        <div class="group">Сервер прокси</div>
+                        <div class="row"><span class="text">Адрес</span><input type="text" class="input wide" id="proxyHost" placeholder="Адрес" aria-label="Адрес прокси" autocomplete="off" spellcheck="false" /></div>
+                        <div class="row"><span class="text">Порт</span><input type="text" class="input port" id="proxyPort" placeholder="Порт" aria-label="Порт прокси" inputmode="numeric" autocomplete="off" /></div>
+                        <div class="group">Вход</div>
+                        <p class="hint pad">Логин и пароль нужны, только если прокси их просит. Пароль не попадает в резервную копию</p>
+                        <div class="row"><span class="text">Логин</span><input type="text" class="input wide" id="proxyUsername" placeholder="Логин" aria-label="Логин прокси" autocomplete="off" spellcheck="false" /></div>
+                        <div class="row"><span class="text">Пароль</span><input type="password" class="input wide" id="proxyPassword" placeholder="Пароль" aria-label="Пароль прокси" autocomplete="new-password" /></div>
+                    </div>
+                </section>
+
+                <section class="section" id="advanced" hidden>
+                    <h2>Дополнительно</h2>
+                    <label class="row">
+                        <span class="text"><span>Разбирать названия треков</span><span class="hint">Отделяет артиста от названия, когда оба в одной строке</span></span>
+                        <span class="toggle"><input type="checkbox" id="trackParserEnabled" /><span class="slider"></span></span>
+                    </label>
+
+                    <div class="item">
+                        <label class="row"><span class="text">Отправлять вебхук</span><span class="toggle"><input type="checkbox" id="webhookEnabled" /><span class="slider"></span></span></label>
+                        <div id="webhookFields" style="display: none">
+                            <div class="row"><span class="text">Адрес вебхука</span><input type="url" class="input wide" id="webhookUrl" placeholder="https://адрес-вебхука" aria-label="Адрес вебхука" autocomplete="off" spellcheck="false" /></div>
+                            <div class="row">
+                                <span class="text">Когда трек проигран на</span>
+                                <span class="inline"><input type="number" id="webhookTriggerPercentage" class="input num" min="0" max="100" step="1" value="50" aria-label="Процент проигрывания" />%</span>
                             </div>
-                            <div id="webhookFields2" style="display: none">
-                                <button class="disclosure" id="webhookExampleToggle" aria-expanded="false" aria-controls="webhookExampleContent">
-                                    <span class="hint">Пример данных</span>
-                                    <svg class="chev" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" /></svg>
-                                </button>
-                                <pre class="example-json" id="webhookExampleContent" style="display: none">
+                        </div>
+                        <div id="webhookFields2" style="display: none">
+                            <button class="disclosure" id="webhookExampleToggle" aria-expanded="false" aria-controls="webhookExampleContent">
+                                <span class="hint">Пример данных</span>
+                                <svg class="chev" viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" /></svg>
+                            </button>
+                            <pre class="example-json" id="webhookExampleContent" style="display: none">
 {
   "timestamp": "2026-09-23T14:30:45.123Z",
   "artist": "Drake",
@@ -509,26 +479,25 @@
   "trackArt": "https://i1.sndcdn.com/artworks-...-t500x500.jpg",
   "originUrl": "https://soundcloud.com/octobersveryown/idgaf"
 }</pre>
-                            </div>
                         </div>
+                    </div>
 
-                        <div class="item">
-                            <div id="siteStatus" class="hint pad" role="status" data-no-i18n hidden></div>
-                            <div class="row">
-                                <span class="text"><span>Журнал диагностики</span><span class="hint">Ошибки и нагрузка, без паролей и названий треков</span></span>
-                                <button id="exportDiagnostics" class="btn">Сохранить</button>
-                            </div>
-                            <div id="diagnosticsStatus" class="hint pad" role="status"></div>
-                            <div class="row">
-                                <span class="text"><span>Папка данных клиента</span><span class="hint">Настройки и история</span></span>
-                                <button id="openDataFolder" class="btn">Открыть</button>
-                            </div>
+                    <div class="item">
+                        <div id="siteStatus" class="hint pad" role="status" data-no-i18n hidden></div>
+                        <div class="row">
+                            <span class="text"><span>Журнал диагностики</span><span class="hint">Ошибки и нагрузка, без паролей и названий треков</span></span>
+                            <button id="exportDiagnostics" class="btn">Сохранить</button>
                         </div>
-                    </section>
-                </div>
+                        <div id="diagnosticsStatus" class="hint pad" role="status"></div>
+                        <div class="row">
+                            <span class="text"><span>Папка данных клиента</span><span class="hint">Настройки и история</span></span>
+                            <button id="openDataFolder" class="btn">Открыть</button>
+                        </div>
+                    </div>
+                </section>
             </div>
 
-            <footer class="dialog-foot">
+            <footer class="page-foot">
                 <div class="foot-row">
                     <label class="row compact"><span class="text">Проверять обновления</span><span class="toggle"><input type="checkbox" id="autoUpdateEnabled" /><span class="slider"></span></span></label>
                     <span id="updateStatus" class="foot-status" role="status"></span>
@@ -542,6 +511,6 @@
                     </span>
                 </div>
             </footer>
-        </div>
+        </main>
     </body>
 </html>

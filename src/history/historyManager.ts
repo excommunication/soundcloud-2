@@ -8,7 +8,6 @@ import { trackPathOf } from '../services/waveSignals';
 import { withTimeout } from '../utils/withTimeout';
 import { lastWeek, recapDaily, recapImage, recapKind, recapName, recapPeople, recapPeriod, recapPieces, withRecapInsights } from './recap';
 
-const HEADER = 32;
 const DAY = 86400000;
 const RECAP_KEEP = 6 * 3600000;
 const ARTIST_PATH = /^\/[a-z0-9_-]{1,100}$/;
@@ -23,6 +22,8 @@ export interface HistoryHost {
     fallbackUser(): number;
     language(): 'ru' | 'en';
     reduceMotion?(): boolean;
+    /** Место страницы справа от левой панели и под шапкой: история закрывает его, кроме плеера сайта снизу */
+    page(): { x: number; y: number; width: number; height: number };
     /** Перед открытием: закрыть то, что история перекроет */
     beforeOpen(): void;
     onState(open: boolean): void;
@@ -258,11 +259,14 @@ export class HistoryManager {
     }
     private updateBounds(): void {
         if (!this.view || this.parentWindow.isDestroyed()) return;
-        const bounds = this.parentWindow.getContentBounds();
-        const page = Math.max(0, bounds.height - HEADER);
+        const box = this.host.page();
         // Страница сайта занимает всё под шапкой: точки страницы переводятся в точки окна через её высоту
-        const player = this.player.viewport > 0 ? Math.round((this.player.height * page) / this.player.viewport) : 0;
-        this.view.setBounds({ x: 0, y: HEADER, width: bounds.width, height: Math.max(0, page - player) });
+        const player = this.player.viewport > 0 ? Math.round((this.player.height * box.height) / this.player.viewport) : 0;
+        this.view.setBounds({ x: box.x, y: box.y, width: box.width, height: Math.max(0, box.height - player) });
+    }
+    /** Левая панель сменила ширину: история встаёт на новое место страницы */
+    public relayout(): void {
+        this.updateBounds();
     }
 
     /** Сайт сообщил, сколько места снизу занимает плеер с тем, что из него выехало: громкость, очередь */

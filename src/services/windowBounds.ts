@@ -17,10 +17,32 @@ export function fitWindowBounds(saved: Box, work: Box & { x: number; y: number }
     return fits ? { x: saved.x, y: saved.y, width, height } : { width, height };
 }
 
-/** Места видов под шапкой: шапка во всю ширину, страница под ней, без отрицательной высоты в крошечном окне */
-export function contentLayout(size: Size, header: number): { header: Box & { x: number; y: number }; page: Box & { x: number; y: number } } {
+/** Левая панель: ширина в развёрнутом виде и узкой полоской; в окне уже порога она сама становится полоской */
+export const SIDEBAR = { expanded: 248, collapsed: 64, autoCollapseBelow: 1100 } as const;
+
+/** Панель свёрнута: так выбрал человек или окно уже порога (выбор при этом не трогается) */
+export function sidebarCollapsed(contentWidth: number, preferred: boolean): boolean {
+    return preferred || contentWidth < SIDEBAR.autoCollapseBelow;
+}
+
+/** Ширина панели в точках окна; в полноэкранном режиме панели нет */
+export function sidebarWidthFor(contentWidth: number, preferred: boolean, fullscreen: boolean): number {
+    if (fullscreen) return 0;
+    return sidebarCollapsed(contentWidth, preferred) ? SIDEBAR.collapsed : SIDEBAR.expanded;
+}
+
+type Placed = Box & { x: number; y: number };
+
+/** Места видов: панель слева во всю высоту, справа от неё шапка, под шапкой страница. Без отрицательных размеров в крошечном окне */
+export function contentLayout(size: Size, header: number, sidebarWidth: number): { sidebar: Placed; header: Placed; page: Placed } {
     const width = Math.max(0, Math.round(size.width));
     const height = Math.max(0, Math.round(size.height));
-    const top = Math.min(header, height);
-    return { header: { x: 0, y: 0, width, height: top }, page: { x: 0, y: top, width, height: Math.max(0, height - top) } };
+    const top = Math.min(Math.max(0, header), height);
+    const side = Math.min(Math.max(0, Math.round(sidebarWidth)), width);
+    const rest = width - side;
+    return {
+        sidebar: { x: 0, y: 0, width: side, height },
+        header: { x: side, y: 0, width: rest, height: top },
+        page: { x: side, y: top, width: rest, height: Math.max(0, height - top) },
+    };
 }

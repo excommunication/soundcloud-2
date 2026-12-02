@@ -54,13 +54,16 @@ function updateState(language: 'ru' | 'en'): Record<string, unknown> {
     return { mode: 'portable', version: '0.1.0', enabled: true, hint, status, releaseUrl: '' };
 }
 
-it('загружает настройки из IPC и подключает закрытие без встроенных скриптов', async () => {
+it('загружает настройки из IPC, Esc и F1 закрывают страницу, встроенных скриптов нет', async () => {
     const { send } = await openSettings({ statusDisplayType: 1, proxyEnabled: true, proxyHost: 'localhost', webhookEnabled: false });
     expect((document.getElementById('useArtistInStatusLineToggle') as HTMLInputElement).checked).toBe(true);
     expect((document.getElementById('proxyHost') as HTMLInputElement).value).toBe('localhost');
     await vi.waitFor(() => expect(document.getElementById('updateStatus')?.textContent).toBe('Установлена последняя версия.'));
     expect(document.getElementById('updateHint')?.textContent).toBe('Версия 0.1.0. Подсказка.');
-    document.getElementById('close-settings')?.click();
+    // Своей кнопки закрытия, затемнения и списка разделов у страницы нет: закрывает Esc, разделы выбирает левая панель
+    for (const gone of ['close-settings', 'backdrop']) expect(document.getElementById(gone)).toBeNull();
+    expect(document.querySelector('.nav-list')).toBeNull();
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(send).toHaveBeenCalledWith('toggle-settings');
 });
 
@@ -149,8 +152,8 @@ it('переводит панель на английский и обратно 
     language.dispatchEvent(new Event('change', { bubbles: true }));
     expect(send).toHaveBeenCalledWith('setting-changed', { key: 'siteLanguage', value: 'en' });
     expect(document.documentElement.lang).toBe('en');
-    expect(document.getElementById('settingsTitle')?.textContent).toBe('Settings');
-    expect(document.getElementById('close-settings')?.getAttribute('title')).toBe('Close, F1 or Esc');
+    expect(document.querySelector('#general h2')?.textContent).toBe('General');
+    expect(document.querySelector('main')?.getAttribute('aria-label')).toBe('Settings');
     expect(document.getElementById('homeMore')?.closest('label')?.textContent).toBe('More of what you like');
     expect(language.closest('.row')?.querySelector('.text')?.textContent).toBe('Language');
     await vi.waitFor(() => expect(artists.querySelector('button')?.textContent).toBe('Restore'));
@@ -165,7 +168,7 @@ it('переводит панель на английский и обратно 
     language.value = 'ru';
     language.dispatchEvent(new Event('change', { bubbles: true }));
     expect(document.documentElement.lang).toBe('ru');
-    expect(document.getElementById('settingsTitle')?.textContent).toBe('Настройки');
+    expect(document.querySelector('#general h2')?.textContent).toBe('Основные');
     expect(document.getElementById('proxyHost')?.getAttribute('placeholder')).toBe('Адрес');
     await vi.waitFor(() => expect(artists.querySelector('button')?.textContent).toBe('Вернуть'));
     await vi.waitFor(() => expect(gpu.textContent).toBe('Автоматически'));
@@ -173,16 +176,16 @@ it('переводит панель на английский и обратно 
 
 it('открывается сразу на английском, если сайт английский', async () => {
     await openSettings({ siteLanguage: 'en' });
-    expect(document.getElementById('settingsTitle')?.textContent).toBe('Settings');
+    expect(document.querySelector('#general h2')?.textContent).toBe('General');
     await vi.waitFor(() => expect(document.getElementById('waveExcludedTracks')?.textContent).toBe('Empty'));
     expect(document.getElementById('proxyHost')?.getAttribute('placeholder')).toBe('Host');
     expect(russianLeft()).toEqual([]);
 });
 
 it('строки карточки: метка встаёт под курсор, ввод сохраняется одной отправкой, «Как было» возвращает шаблон', async () => {
-    const { send } = await openSettings({ discordRichPresence: true, discordLine1: '{track} · {genre}', discordHiddenArtists: 'Art' });
+    const { send, emit } = await openSettings({ discordRichPresence: true, discordLine1: '{track} · {genre}', discordHiddenArtists: 'Art' });
     // Поля строк видны только в открытом разделе при включённой карточке: скрытое поле фокус не получает (jsdom 30.1.2)
-    document.querySelector<HTMLButtonElement>('.nav-list button[data-target="discord"]')!.click();
+    emit('settings-section', 'discord');
     const line1 = document.getElementById('discordLine1') as HTMLInputElement;
     const line2 = document.getElementById('discordLine2') as HTMLInputElement;
     const artists = document.getElementById('discordHiddenArtists') as HTMLTextAreaElement;
@@ -363,13 +366,13 @@ it('резервная копия: сводка перед записью, пр�
 });
 
 it('резервная копия по-английски: подписи раздела и сводка переведены', async () => {
-    await openSettings({ siteLanguage: 'en' }, undefined, {
+    const { emit } = await openSettings({ siteLanguage: 'en' }, undefined, {
         'backup-pick': () => ({
             ok: true, token: 't2', current: 77, settingsChanged: 0,
             summary: { version: 1, created: Date.UTC(2026, 8, 20), app: { version: '0.7.0', build: '' }, size: 10, settings: 5, accounts: [{ id: 77, plays: 0, newPlays: 0, firstAt: 0, lastAt: 0, marks: 1, tasteRemoved: 1, journal: 0, mixes: 0, newMixes: 0, editions: 0, newEditions: 0, links: 2 }] },
         }),
     });
-    (document.querySelector('.nav-list button[data-target="backup"]') as HTMLButtonElement).click();
+    emit('settings-section', 'backup');
     (document.getElementById('backupRestore') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(document.getElementById('backupPreview')?.hidden).toBe(false));
     expect(document.getElementById('backupSummary')?.textContent).toContain('SoundCloud account 77, signed in now');
@@ -387,12 +390,18 @@ it('волна на главной включается с вкладки «Мо
     expect(send).toHaveBeenCalledWith('setting-changed', { key: 'homeWave', value: false });
 });
 
-it('вкладки: у каждого раздела есть кнопка, элементы управления лежат на своих полках', async () => {
-    const { send } = await openSettings({ effectsMode: 'full', reduceMotion: false, jamServer: '' });
-    const targets = [...document.querySelectorAll<HTMLButtonElement>('.nav-list button')].map((button) => button.dataset.target);
-    for (const tab of ['general', 'appearance', 'wave', 'jam', 'optimize', 'advanced']) expect(targets).toContain(tab);
-    // Каждая кнопка ведёт на существующую панель, ровно по одной
-    for (const target of targets) expect(document.querySelectorAll(`section#${target}`)).toHaveLength(1);
+it('разделы: ровно один виден, выбирает его main; ссылка на другой раздел переключает и сообщает панели', async () => {
+    const { send, emit } = await openSettings({ effectsMode: 'full', reduceMotion: false, jamServer: '' });
+    const ids = [...document.querySelectorAll('section.section')].map((section) => section.id);
+    expect(ids).toEqual(['general', 'appearance', 'soundcloud', 'home', 'island', 'wave', 'jam', 'optimize', 'discord', 'account', 'backup', 'proxy', 'advanced']);
+    const visible = (): string[] => [...document.querySelectorAll<HTMLElement>('section.section')].filter((section) => !section.hidden).map((section) => section.id);
+    expect(visible()).toEqual(['general']);
+    emit('settings-section', 'wave');
+    expect(visible()).toEqual(['wave']);
+    expect(document.querySelector('#wave h2')?.textContent).toBe('Моя волна');
+    emit('settings-section', 'нет такого');
+    expect(visible()).toEqual(['wave']);
+    // Те же настройки на тех же полках
     const shelf = (selector: string): string | undefined => document.querySelector(selector)?.closest('section')?.id;
     expect(shelf('#effectsMode')).toBe('optimize');
     expect(shelf('#reduceMotion')).toBe('optimize');
@@ -401,14 +410,17 @@ it('вкладки: у каждого раздела есть кнопка, эл
     expect(shelf('[data-fx="beat"]')).toBe('appearance');
     expect(shelf('#jamServer')).toBe('jam');
     expect(shelf('#proxyEnabled')).toBe('proxy');
-    // Все id из разметки уникальны, ни один элемент не вне панелей и подвала
-    const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const control of document.querySelectorAll('input, select, textarea')) expect(control.closest('section, footer')).not.toBeNull();
-    // Переход по вкладке и кнопка-ссылка из «Оформления»
+    // Кнопок вне шапки клиента здесь нет: переключатели шапки убраны вместе с шапкой
+    for (const gone of ['navigationControlsEnabled', 'hideHeaderExtras']) expect(document.getElementById(gone)).toBeNull();
+    // Все id из разметки уникальны, ни один элемент не вне разделов и подвала
+    const ids2 = [...document.querySelectorAll('[id]')].map((element) => element.id);
+    expect(new Set(ids2).size).toBe(ids2.length);
+    for (const control of document.querySelectorAll('input, select, textarea')) expect(control.closest('section, footer, main > .notice')).not.toBeNull();
+    // Кнопка-ссылка из «Оформления»
+    emit('settings-section', 'appearance');
     (document.querySelector('[data-goto="optimize"]') as HTMLButtonElement).click();
-    expect(document.getElementById('optimize')?.hidden).toBe(false);
-    expect(document.getElementById('appearance')?.hidden).toBe(true);
+    expect(visible()).toEqual(['optimize']);
+    expect(send).toHaveBeenCalledWith('open-settings', 'optimize');
     // Обработчики на новом месте работают
     const mode = document.getElementById('effectsMode') as HTMLSelectElement;
     mode.value = 'solid';

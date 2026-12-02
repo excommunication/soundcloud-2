@@ -45,41 +45,25 @@ async function initializeSettings() {
         if (element) element.style.display = initial[setting] ? 'block' : 'none';
     }
 
-    // Разделы: слева список, справа виден один раздел
-    const navButtons = [...document.querySelectorAll('.nav-list button')];
-    // Заголовок раздела повторяет иконку своей кнопки, чтобы не держать два одинаковых SVG в разметке
-    for (const button of navButtons) {
-        const icon = button.querySelector('.nav-ico');
-        const heading = document.getElementById(button.dataset.target)?.querySelector('h2');
-        if (!icon || !heading || heading.querySelector('.h-ico')) continue;
-        const badge = document.createElement('span');
-        badge.className = 'h-ico';
-        badge.setAttribute('aria-hidden', 'true');
-        badge.appendChild(icon.cloneNode(true));
-        heading.prepend(badge);
+    // Разделы: список живёт в левой панели приложения, здесь виден один раздел. Какой, говорит main (settings-section)
+    const sections = [...document.querySelectorAll('.section')];
+    function showSection(id) {
+        if (!sections.some((section) => section.id === id)) return;
+        for (const section of sections) {
+            const active = section.id === id;
+            section.hidden = !active;
+            section.classList.toggle('active', active);
+        }
+        const body = document.querySelector('.page-body');
+        if (body) body.scrollTop = 0;
     }
-    for (const button of navButtons) {
-        button.addEventListener('click', () => {
-            for (const other of navButtons) {
-                const active = other === button;
-                other.setAttribute('aria-current', String(active));
-                const section = document.getElementById(other.dataset.target);
-                if (section) section.hidden = !active;
-            }
+    // Кнопки-ссылки на другой раздел (например «Оформление» → «Оптимизация»): страница переключается сразу, левая панель узнаёт от main
+    for (const link of document.querySelectorAll('[data-goto]')) {
+        link.addEventListener('click', () => {
+            showSection(link.dataset.goto);
+            window.settingsAPI.send('open-settings', link.dataset.goto);
         });
     }
-    // Кнопки-ссылки на другой раздел (например «Оформление» → «Оптимизация»)
-    for (const link of document.querySelectorAll('[data-goto]')) {
-        link.addEventListener('click', () => navButtons.find((button) => button.dataset.target === link.dataset.goto)?.click());
-    }
-    // Включённые прокси или вебхук легко забыть, поэтому у их раздела точка
-    function updateAdvancedMarker() {
-        document.getElementById('proxyNav').classList.toggle('has-active', document.getElementById('proxyEnabled').checked);
-        document.getElementById('advancedNav').classList.toggle('has-active', document.getElementById('webhookEnabled').checked);
-    }
-    updateAdvancedMarker();
-
-    document.getElementById('backdrop').addEventListener('click', () => window.settingsAPI.send('toggle-settings'));
 
     // Прокси, блокировке рекламы и языку сайта нужна перезагрузка страницы, остальное применяется сразу
     const networkNotice = document.getElementById('networkNotice');
@@ -472,9 +456,6 @@ async function initializeSettings() {
     document.getElementById('hideArtistUpsells')?.addEventListener('change', (e) => {
         ipcRenderer.send('setting-changed', { key: 'hideArtistUpsells', value: e.target.checked });
     });
-    document.getElementById('hideHeaderExtras')?.addEventListener('change', (e) => {
-        ipcRenderer.send('setting-changed', { key: 'hideHeaderExtras', value: e.target.checked });
-    });
 
     document.getElementById('fullShuffle')?.addEventListener('change', (e) => {
         ipcRenderer.send('setting-changed', { key: 'fullShuffle', value: e.target.checked });
@@ -844,7 +825,7 @@ async function initializeSettings() {
         console.warn('Итог восстановления не прочитан:', error);
     }
     if (backupDone && typeof backupDone === 'object') {
-        navButtons.find((button) => button.dataset.target === 'backup')?.click();
+        showSection('backup');
         backupStatus.textContent = tr('Восстановлено') + ': ' + tr('прослушиваний') + ' ' + backupNumber(backupDone.plays) + ', ' + tr('сохранённых очередей') + ' ' + backupNumber(backupDone.mixes) + ', ' +
             tr('выпусков радара') + ' ' + backupNumber(backupDone.editions);
         if (backupDone.reload === true) showNetworkNotice();
@@ -854,7 +835,6 @@ async function initializeSettings() {
         const isEnabled = e.target.checked;
         document.getElementById('proxyFields').style.display = isEnabled ? 'block' : 'none';
         ipcRenderer.send('setting-changed', { key: 'proxyEnabled', value: isEnabled });
-        updateAdvancedMarker();
         showNetworkNotice();
     });
 
@@ -879,7 +859,6 @@ async function initializeSettings() {
         document.getElementById('webhookFields').style.display = isEnabled ? 'block' : 'none';
         document.getElementById('webhookFields2').style.display = isEnabled ? 'block' : 'none';
         ipcRenderer.send('setting-changed', { key: 'webhookEnabled', value: isEnabled });
-        updateAdvancedMarker();
     });
 
     document.getElementById('webhookUrl')?.addEventListener('change', (e) => {
@@ -912,9 +891,6 @@ async function initializeSettings() {
         ipcRenderer.send('setting-changed', { key: 'minimizeToTray', value: e.target.checked });
     });
 
-    document.getElementById('navigationControlsEnabled')?.addEventListener('change', (e) => {
-        ipcRenderer.send('setting-changed', { key: 'navigationControlsEnabled', value: e.target.checked });
-    });
 
     document.getElementById('trackParserEnabled')?.addEventListener('change', (e) => {
         ipcRenderer.send('setting-changed', { key: 'trackParserEnabled', value: e.target.checked });
@@ -1421,12 +1397,8 @@ async function initializeSettings() {
     });
     void loadAi();
 
-    // Шапка и трей открывают панель сразу на нужном разделе («Оформление»)
-    ipcRenderer.on('settings-section', (_event, section) => navButtons.find((button) => button.dataset.target === section)?.click());
-
-    document
-        .getElementById('close-settings')
-        .addEventListener('click', () => window.settingsAPI.send('toggle-settings'));
+    // Левая панель и трей открывают страницу сразу на нужном разделе; main присылает его и при смене
+    ipcRenderer.on('settings-section', (_event, section) => showSection(section));
     updatePreview(await ipcRenderer.invoke('get-current-track'));
     window.settingsAPI.send('settings-ready');
 }
