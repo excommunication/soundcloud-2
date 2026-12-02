@@ -16,9 +16,9 @@ import { homeBlockDefaults, homeBlocksCss, homePageScript, isHomeBlockKey } from
 import { waveQuietScript, waveScript } from './services/wave';
 import { quietOptionsOf, type QuietOptions } from './services/wave/quiet';
 import { pageMotionScript } from './services/pageMotion';
+import { HIDE_SITE_HEADER_CSS } from './services/siteHeader';
 import { playerAreaScript } from './services/playerArea';
-import { pastedLink, searchLinkScript } from './services/searchLink';
-import { searchHistoryScript } from './services/searchHistory';
+import { pastedLink } from './services/searchLink';
 import { WaveJournal } from './services/waveJournal';
 import { flushOnSessionEnd } from './services/sessionEnd';
 import { WaveExclusions } from './services/waveExclusions';
@@ -2090,9 +2090,6 @@ async function init() {
             await contentView.webContents.executeJavaScript(homePageScript());
             await contentView.webContents.executeJavaScript(waveScript(playback.playedThisRun, quietOptions(), store.get('waveNoRussian', false) === true));
             await contentView.webContents.executeJavaScript(playerAreaScript());
-            // История поиска раньше ссылок в поиске: стрелки и Enter по пункту списка забирает она
-            await contentView.webContents.executeJavaScript(searchHistoryScript(translationService.getLanguage()));
-            await contentView.webContents.executeJavaScript(searchLinkScript());
             // Страница перезагрузилась и забыла, просит ли остров удары
             island?.resyncBeats();
 
@@ -2166,7 +2163,7 @@ async function init() {
             webhookService.setWebhookUrl(data.value);
         } else if (key === 'webhookTriggerPercentage') {
             webhookService.setTriggerPercentage(data.value);
-        } else if (key === 'hidePromotions' || key === 'hideEventsNearYou' || key === 'hideArtistUpsells' || key === 'hideHeaderExtras' || isHomeBlockKey(key)) {
+        } else if (key === 'hidePromotions' || key === 'hideEventsNearYou' || key === 'hideArtistUpsells' || isHomeBlockKey(key)) {
             applyThemeToContent();
         } else if (key === 'fullShuffle') {
             void contentView.webContents.executeJavaScript(fullShuffleScript(data.value === true)).catch(console.error);
@@ -2222,7 +2219,7 @@ function hiddenBlocksCSS(): string {
     return [
         homeBlocksCss((key) => store.get(key, homeBlockDefaults[key]) === true),
         store.get('hideArtistUpsells', true) ? ARTIST_TOOLS_CSS : '',
-        store.get('hideHeaderExtras', true) ? '.header .header__fanUpsell,.header .header__forArtistsButton,.header .header__soundInput{display:none!important}' : '',
+        HIDE_SITE_HEADER_CSS,
         store.get('hidePromotions', true) ? '.banner.m-promotion,.announcementBanner,[class*="nnouncementBanner"],[class*="nnouncement_banner"]{display:none!important}' : '',
         store.get('hideEventsNearYou', true) ? '.velvetCakeModule{display:none!important}' : '',
         store.get('hideArtistUpsells', true) ? '.creatorSubscriptionsButton.header__creatorUpsell,.artistConnectItem.m-upsellNextPro,.dropdownMenu [href*="checkout.soundcloud.com"],.spotlight:has(.spotlight__upsellBanner),.spotlight__upsellBanner,.spotlight__upsellCTA,.sidebarContent:has(.velvetCakeIframe),.artistConnectContainer .tileGallery__sliderPeekForward,.artistConnectContainer .tileGallery__sliderPeekBackward,.MuiBox-root:has(a[href*="getstarted/fan-support"]){display:none!important}' : '',
