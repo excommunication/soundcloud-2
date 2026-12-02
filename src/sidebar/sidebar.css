@@ -6,11 +6,11 @@
     --txt: #e9ecf5;
     --item-txt: #c9cfdf;
     --mut: #8a93ab;
-    --acc: #ff5500;
+    --acc: var(--sc2-accent);
     --item: rgba(255, 255, 255, 0.045);
     --hover: rgba(255, 255, 255, 0.06);
     --act: rgba(255, 85, 0, 0.12);
-    --focus: #ff7133;
+    --focus: var(--sc2-focus);
 }
 * {
     box-sizing: border-box;
@@ -23,7 +23,7 @@ body {
     overflow: hidden;
 }
 body {
-    font: 500 13px/1.2 'Segoe UI', Inter, system-ui, -apple-system, Roboto, sans-serif;
+    font: 500 13px/1.2 var(--sc2-font);
     color: var(--txt);
     user-select: none;
     -webkit-font-smoothing: antialiased;
