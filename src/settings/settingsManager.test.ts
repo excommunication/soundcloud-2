@@ -10,16 +10,18 @@ const mocks = vi.hoisted(() => ({
     on: vi.fn(),
     removeHandler: vi.fn(),
     removeListener: vi.fn(),
+    send: vi.fn(),
+    bounds: vi.fn(),
 }));
 vi.mock('electron', async () => {
     const { EventEmitter } = await import('node:events');
     return ({
     WebContentsView: class {
-        webContents = Object.assign(new EventEmitter(), { loadFile: mocks.load, close: () => { mocks.closed(); this.webContents.emit('destroyed'); }, isDestroyed: () => false, setWindowOpenHandler() {} });
+        webContents = Object.assign(new EventEmitter(), { send: mocks.send, loadFile: mocks.load, close: () => { mocks.closed(); this.webContents.emit('destroyed'); }, isDestroyed: () => false, setWindowOpenHandler() {} });
         constructor() {
             mocks.created();
         }
-        setBounds() {}
+        setBounds(box: unknown) { mocks.bounds(box); }
         setVisible() {}
         setBackgroundColor() {}
     },
@@ -62,4 +64,38 @@ it('создаёт панель только при открытии и осво
     expect(parent.contentView.removeChildView).toHaveBeenCalledTimes(30);
     manager.dispose();
     expect(mocks.removeHandler).toHaveBeenCalledWith('get-settings-state');
+});
+
+it('открыть раздел: с нуля открывает, на другом разделе переключает без закрытия, на том же ничего не делает; место страницы из раскладки', () => {
+    const parent = {
+        on: vi.fn(), once: vi.fn(), removeListener: vi.fn(),
+        contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
+        isDestroyed: () => false,
+        getContentBounds: () => ({ width: 1000, height: 800 }),
+    };
+    const page = { x: 248, y: 44, width: 752, height: 756 };
+    const manager = new SettingsManager(parent as unknown as BrowserWindow, { get: (_key: string, fallback: unknown) => fallback } as unknown as ElectronStore, vi.fn(), undefined, undefined, undefined, () => page);
+    const changed = vi.fn();
+    manager.onChange = changed;
+    expect(manager.currentSection()).toBe('');
+    manager.open('wave');
+    expect(manager.currentSection()).toBe('wave');
+    expect(mocks.bounds).toHaveBeenLastCalledWith(page);
+    expect(changed).toHaveBeenCalledTimes(1);
+    manager.open('wave');
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(1);
+    manager.open('proxy');
+    expect(mocks.send).toHaveBeenCalledWith('settings-section', 'proxy');
+    expect(manager.getView()).not.toBeNull();
+    expect(manager.currentSection()).toBe('proxy');
+    manager.open('нет такого');
+    expect(manager.currentSection()).toBe('general');
+    manager.toggle();
+    expect(manager.getView()).toBeNull();
+    expect(manager.currentSection()).toBe('');
+    manager.open('appearance');
+    manager.close();
+    expect(manager.getView()).toBeNull();
+    manager.dispose();
 });

@@ -63,8 +63,6 @@ const defaults: Record<string, string | number | boolean> = {
 export class SettingsManager {
     private view: WebContentsView | null = null;
     private disposed = false;
-    /** Раздел, который показать при открытии: «Оформление» из панели и трея */
-    private section = '';
     /** Раздел, который сейчас на экране; пусто, пока настройки закрыты */
     private shown = '';
     /** Настройки открылись, закрылись или сменили раздел: панель и шапка перерисовывают крошки и подсветку */
@@ -77,8 +75,8 @@ export class SettingsManager {
         const view = this.view!;
         if (webContentsGone(view)) return;
         view.webContents.send('update-translations');
-        if (this.section) view.webContents.send('settings-section', this.section);
-        this.section = '';
+        // Страница могла перезагрузиться (восстановление копии): раздел берётся тот, что на экране
+        if (this.shown && this.shown !== 'general') view.webContents.send('settings-section', this.shown);
         view.setVisible(true);
         view.webContents.focus();
         void view.webContents.executeJavaScript("requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('visible')))").catch((error: unknown) => {
@@ -161,8 +159,7 @@ export class SettingsManager {
             this.teardownView();
             return;
         }
-        this.section = section;
-        this.shown = section || 'general';
+        this.shown = isSettingsSection(section) ? section : 'general';
         this.beforeOpen();
         this.view = new WebContentsView({
             webPreferences: {
@@ -176,7 +173,7 @@ export class SettingsManager {
             },
         });
         this.view.setVisible(false);
-        this.view.setBackgroundColor('#00000000');
+        this.view.setBackgroundColor('#0a0d17');
         trustLocalFile(this.view.webContents, join(__dirname, 'settings.html'));
         this.attach(this.view.webContents);
         this.parentWindow.contentView.addChildView(this.view);
