@@ -131,6 +131,10 @@ export interface QuietSection {
     crossfaded(id: number): boolean;
     /** Звуковая цепочка сайта у играющего трека: к её регулятору переливы цепляют анализатор, звук он не меняет */
     siteAudio(): { context: AudioContext; gain: GainNode } | null;
+    /** Скорость звука сайта вместе с высотой тона, 1 как записано. Без числа только отвечает */
+    speed(rate?: number): number;
+    /** Множитель громкости на время, пока пластинку крутят рукой */
+    duck(level: number): void;
     dispose(): void;
 }
 
@@ -185,6 +189,11 @@ export function installQuiet(core: QuietCore): QuietSection {
     // Громкость, которую ставят сайт и человек, и свой множитель к ней: звучит их произведение
     let base = 1;
     let level = 1;
+    // Скорость пластинки. Пока её ни разу не меняли, скорость сайта не трогаем
+    let speed = 1;
+    let speedOurs = false;
+    // Пока пластинка звучит под рукой, музыка молчит, но идёт
+    let hand = 1;
     let tail: Tail | null = null;
     let fading: Tail[] = [];
     let swapping: { item: Tail; at: number; length: number } | null = null;
@@ -212,7 +221,7 @@ export function installQuiet(core: QuietCore): QuietSection {
     function apply(): void {
         if (!media || !volume?.get || !volume.set) return;
         const before = volume.get.call(media) as number;
-        const next = Math.max(0, Math.min(1, base * level));
+        const next = Math.max(0, Math.min(1, base * level * hand));
         volume.set.call(media, next);
         // Громкость сайта из нуля, пока играет свой элемент: клиент пропал из медиасессий сразу после этого (замер
         // 12.10.2026). Уход в ноль, похоже, действует так же
@@ -262,9 +271,29 @@ export function installQuiet(core: QuietCore): QuietSection {
             },
         });
         apply();
+        keepSpeed();
+    }
+    // Элемент обычно пойман при запуске; если музыка заиграла раньше волны, берётся из звуковой цепочки сайта
+    function findMedia(): void {
+        const sound = media ? null : core.player()?.getCurrentSound();
+        const element = sound ? siteAudioOf(sound)?.element : null;
+        if (element instanceof HTMLAudioElement) watch(element);
+    }
+    // Загрузка нового трека сбрасывает скорость к defaultPlaybackRate, поэтому ставятся обе
+    function keepSpeed(): void {
+        if (!media || !speedOurs || (media.playbackRate === speed && media.defaultPlaybackRate === speed)) return;
+        media.preservesPitch = speed === 1;
+        media.defaultPlaybackRate = speed;
+        media.playbackRate = speed;
+        if (speed === 1) speedOurs = false;
     }
     function unwatch(): void {
         if (!media) return;
+        if (speedOurs) {
+            media.preservesPitch = true;
+            media.defaultPlaybackRate = 1;
+            media.playbackRate = 1;
+        }
         Reflect.deleteProperty(media, 'volume');
         if (volume?.set) volume.set.call(media, base);
         media = null;
@@ -710,6 +739,7 @@ export function installQuiet(core: QuietCore): QuietSection {
         }
         const position = positionOf(sound);
         follow(player, sound, position);
+        keepSpeed();
         // Новый трек или тот же с начала (повтор, перемотка в начало): разбор заново
         if (sound.id !== soundId || (position < 1500 && lastPosition > position + 5000)) {
             soundId = sound.id;
@@ -745,7 +775,8 @@ export function installQuiet(core: QuietCore): QuietSection {
         const end = bounds && silentTail ? bounds.loudEnd + 500 : duration;
         const length = options.crossfade * 1000;
         const from = end - length;
-        const crossfade = length > 0 && duration >= 30000 && from >= 10000 && typeof player.playNext === 'function' && player.hasNextSound?.() === true && !repeatOne() && !core.held();
+        // Свой элемент хвоста играет только на обычной скорости: на другой трек просто сменится
+        const crossfade = length > 0 && speed === 1 && duration >= 30000 && from >= 10000 && typeof player.playNext === 'function' && player.hasNextSound?.() === true && !repeatOne() && !core.held();
         if (crossfade && !incoming) {
             const left = end - position;
             const shortest = Math.min(length, Math.max(MIN_MIX, length / 2));
@@ -835,9 +866,27 @@ export function installQuiet(core: QuietCore): QuietSection {
             const found = sound ? siteAudioOf(sound) : null;
             return found ? { context: found.context, gain: found.gain } : null;
         },
+        speed: (rate) => {
+            if (typeof rate !== 'number' || !Number.isFinite(rate)) return speed;
+            const next = Math.max(0.5, Math.min(2, rate));
+            if (next === speed) return speed;
+            speed = next;
+            speedOurs = true;
+            findMedia();
+            keepSpeed();
+            return speed;
+        },
+        duck: (value) => {
+            const next = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+            if (next === hand) return;
+            hand = next;
+            findMedia();
+            apply();
+        },
         dispose: () => {
             if (timer !== undefined) clearTimeout(timer);
             timer = undefined;
+            hand = 1;
             reset();
             for (const deck of decks) deck.gain.disconnect();
             decks.length = 0;

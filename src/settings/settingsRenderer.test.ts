@@ -60,9 +60,8 @@ it('загружает настройки из IPC, Esc и F1 закрывают
     expect((document.getElementById('proxyHost') as HTMLInputElement).value).toBe('localhost');
     await vi.waitFor(() => expect(document.getElementById('updateStatus')?.textContent).toBe('Установлена последняя версия.'));
     expect(document.getElementById('updateHint')?.textContent).toBe('Версия 0.1.0. Подсказка.');
-    // Своей кнопки закрытия, затемнения и списка разделов у страницы нет: закрывает Esc, разделы выбирает левая панель
+    // Своей кнопки закрытия и затемнения у страницы нет: закрывает Esc
     for (const gone of ['close-settings', 'backdrop']) expect(document.getElementById(gone)).toBeNull();
-    expect(document.querySelector('.nav-list')).toBeNull();
     document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(send).toHaveBeenCalledWith('toggle-settings');
 });
@@ -152,7 +151,7 @@ it('переводит панель на английский и обратно 
     language.dispatchEvent(new Event('change', { bubbles: true }));
     expect(send).toHaveBeenCalledWith('setting-changed', { key: 'siteLanguage', value: 'en' });
     expect(document.documentElement.lang).toBe('en');
-    expect(document.querySelector('#general h2')?.textContent).toBe('General');
+    expect(document.querySelector('#general h2')?.textContent).toBe('Client');
     expect(document.querySelector('main')?.getAttribute('aria-label')).toBe('Settings');
     expect(document.getElementById('homeMore')?.closest('label')?.textContent).toBe('More of what you like');
     expect(language.closest('.row')?.querySelector('.text')?.textContent).toBe('Language');
@@ -168,7 +167,7 @@ it('переводит панель на английский и обратно 
     language.value = 'ru';
     language.dispatchEvent(new Event('change', { bubbles: true }));
     expect(document.documentElement.lang).toBe('ru');
-    expect(document.querySelector('#general h2')?.textContent).toBe('Основные');
+    expect(document.querySelector('#general h2')?.textContent).toBe('Клиент');
     expect(document.getElementById('proxyHost')?.getAttribute('placeholder')).toBe('Адрес');
     await vi.waitFor(() => expect(artists.querySelector('button')?.textContent).toBe('Вернуть'));
     await vi.waitFor(() => expect(gpu.textContent).toBe('Автоматически'));
@@ -176,7 +175,7 @@ it('переводит панель на английский и обратно 
 
 it('открывается сразу на английском, если сайт английский', async () => {
     await openSettings({ siteLanguage: 'en' });
-    expect(document.querySelector('#general h2')?.textContent).toBe('General');
+    expect(document.querySelector('#general h2')?.textContent).toBe('Client');
     await vi.waitFor(() => expect(document.getElementById('waveExcludedTracks')?.textContent).toBe('Empty'));
     expect(document.getElementById('proxyHost')?.getAttribute('placeholder')).toBe('Host');
     expect(russianLeft()).toEqual([]);
@@ -366,13 +365,14 @@ it('резервная копия: сводка перед записью, пр�
 });
 
 it('резервная копия по-английски: подписи раздела и сводка переведены', async () => {
-    const { emit } = await openSettings({ siteLanguage: 'en' }, undefined, {
+    await openSettings({ siteLanguage: 'en' }, undefined, {
         'backup-pick': () => ({
             ok: true, token: 't2', current: 77, settingsChanged: 0,
             summary: { version: 1, created: Date.UTC(2026, 8, 20), app: { version: '0.7.0', build: '' }, size: 10, settings: 5, accounts: [{ id: 77, plays: 0, newPlays: 0, firstAt: 0, lastAt: 0, marks: 1, tasteRemoved: 1, journal: 0, mixes: 0, newMixes: 0, editions: 0, newEditions: 0, links: 2 }] },
         }),
     });
-    emit('settings-section', 'backup');
+    (document.querySelector('.nav-list button[data-target="general"]') as HTMLButtonElement).click();
+    expect(document.getElementById('backup')?.hidden).toBe(false);
     (document.getElementById('backupRestore') as HTMLButtonElement).click();
     await vi.waitFor(() => expect(document.getElementById('backupPreview')?.hidden).toBe(false));
     expect(document.getElementById('backupSummary')?.textContent).toContain('SoundCloud account 77, signed in now');
@@ -390,18 +390,14 @@ it('волна на главной включается с вкладки «Мо
     expect(send).toHaveBeenCalledWith('setting-changed', { key: 'homeWave', value: false });
 });
 
-it('разделы: ровно один виден, выбирает его main; ссылка на другой раздел переключает и сообщает панели', async () => {
-    const { send, emit } = await openSettings({ effectsMode: 'full', reduceMotion: false, jamServer: '' });
-    const ids = [...document.querySelectorAll('section.section')].map((section) => section.id);
-    expect(ids).toEqual(['general', 'appearance', 'soundcloud', 'home', 'island', 'wave', 'jam', 'optimize', 'discord', 'account', 'backup', 'proxy', 'advanced']);
-    const visible = (): string[] => [...document.querySelectorAll<HTMLElement>('section.section')].filter((section) => !section.hidden).map((section) => section.id);
-    expect(visible()).toEqual(['general']);
-    emit('settings-section', 'wave');
-    expect(visible()).toEqual(['wave']);
-    expect(document.querySelector('#wave h2')?.textContent).toBe('Моя волна');
-    emit('settings-section', 'нет такого');
-    expect(visible()).toEqual(['wave']);
-    // Те же настройки на тех же полках
+it('вкладки: у каждого раздела есть кнопка, элементы управления лежат на своих полках', async () => {
+    const { send, emit } = await openSettings({ uiMode: 'custom', effectsMode: 'full', reduceMotion: false, jamServer: '' });
+    const targets = [...document.querySelectorAll<HTMLButtonElement>('.nav-list button')].map((button) => button.dataset.target);
+    expect(targets).toEqual(['look', 'music', 'wave', 'island', 'soundcloud', 'discord', 'general']);
+    // Остальные разделы лежат внутри вкладок и все до одного достижимы
+    for (const section of document.querySelectorAll<HTMLElement>('section.section')) expect(targets).toContain(section.dataset.tab ?? section.id);
+    // Каждая кнопка ведёт на существующую панель, ровно по одной
+    for (const target of targets) expect(document.querySelectorAll(`section#${target}`)).toHaveLength(1);
     const shelf = (selector: string): string | undefined => document.querySelector(selector)?.closest('section')?.id;
     expect(shelf('#effectsMode')).toBe('optimize');
     expect(shelf('#reduceMotion')).toBe('optimize');
@@ -410,17 +406,18 @@ it('разделы: ровно один виден, выбирает его main
     expect(shelf('[data-fx="beat"]')).toBe('appearance');
     expect(shelf('#jamServer')).toBe('jam');
     expect(shelf('#proxyEnabled')).toBe('proxy');
-    // Кнопок вне шапки клиента здесь нет: переключатели шапки убраны вместе с шапкой
-    for (const gone of ['navigationControlsEnabled', 'hideHeaderExtras']) expect(document.getElementById(gone)).toBeNull();
-    // Все id из разметки уникальны, ни один элемент не вне разделов и подвала
-    const ids2 = [...document.querySelectorAll('[id]')].map((element) => element.id);
-    expect(new Set(ids2).size).toBe(ids2.length);
+    // Все id из разметки уникальны, ни один элемент не вне панелей и подвала
+    const ids = [...document.querySelectorAll('[id]')].map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
     for (const control of document.querySelectorAll('input, select, textarea')) expect(control.closest('section, footer, main > .notice')).not.toBeNull();
-    // Кнопка-ссылка из «Оформления»
-    emit('settings-section', 'appearance');
-    (document.querySelector('[data-goto="optimize"]') as HTMLButtonElement).click();
-    expect(visible()).toEqual(['optimize']);
-    expect(send).toHaveBeenCalledWith('open-settings', 'optimize');
+    // Часть вкладки открывается по id и раскрывается
+    emit('settings-section', 'optimize');
+    expect(document.getElementById('optimize')?.hidden).toBe(false);
+    expect(document.querySelector<HTMLDetailsElement>('#optimize > details')?.open).toBe(true);
+    expect(document.getElementById('appearance')?.hidden).toBe(true);
+    // Настройки фона, переехавшие на другие вкладки, работают
+    (document.querySelector('[data-fx="keepFramesUnfocused"]') as HTMLInputElement).click();
+    expect(send).toHaveBeenCalledWith('setting-changed', { key: 'appearance', value: expect.objectContaining({ keepFramesUnfocused: true }) });
     // Обработчики на новом месте работают
     const mode = document.getElementById('effectsMode') as HTMLSelectElement;
     mode.value = 'solid';
@@ -432,4 +429,54 @@ it('разделы: ровно один виден, выбирает его main
     jam.value = 'https://sc2-jam.a.workers.dev';
     jam.dispatchEvent(new Event('change'));
     expect(send).toHaveBeenCalledWith('setting-changed', { key: 'jamServer', value: 'https://sc2-jam.a.workers.dev' });
+});
+
+it('«Вид»: первый и открытый раздел, в Default без «Оформления» и «Главной», вид из шапки подхватывается', async () => {
+    const { send, emit } = await openSettings({ siteLanguage: 'ru', uiMode: 'default', uiScene: 'vinyl', addonRows: true });
+    const nav = (target: string): HTMLButtonElement => document.querySelector(`.nav-list button[data-target="${target}"]`)!;
+    expect(document.querySelector('.nav-list button')).toBe(nav('look'));
+    expect(document.getElementById('look')!.hidden).toBe(false);
+    expect(document.getElementById('general')!.hidden).toBe(true);
+    const shown = (id: string): boolean => !document.getElementById(id)!.hidden;
+    expect([shown('appearance'), shown('home')]).toEqual([false, false]);
+    expect([document.getElementById('lookScene')!.hidden, document.getElementById('lookAddons')!.hidden]).toEqual([true, false]);
+    expect((document.getElementById('addonRows') as HTMLInputElement).checked).toBe(true);
+    document.getElementById('addonWave')!.click();
+    expect(send).toHaveBeenCalledWith('setting-changed', { key: 'addonWave', value: true });
+    // Остров в Default добавляют здесь же: до этого его вкладки нет
+    const islandTab = document.querySelector<HTMLButtonElement>('[data-target="island"]')!;
+    expect(islandTab.hidden).toBe(true);
+    document.getElementById('addonIsland')!.click();
+    expect(send).toHaveBeenCalledWith('setting-changed', { key: 'addonIsland', value: true });
+    expect(islandTab.hidden).toBe(false);
+    emit('settings-section', 'appearance');
+    expect(document.getElementById('appearance')!.hidden).toBe(true);
+
+    document.querySelector<HTMLButtonElement>('#uiModeCards [data-value="custom"]')!.click();
+    expect(send).toHaveBeenCalledWith('setting-changed', { key: 'uiMode', value: 'custom' });
+    expect([!shown('appearance'), document.getElementById('lookScene')!.hidden, document.getElementById('lookAddons')!.hidden]).toEqual([false, false, true]);
+    document.querySelector<HTMLButtonElement>('#uiSceneCards [data-value="glass"]')!.click();
+    expect(send).toHaveBeenCalledWith('setting-changed', { key: 'uiScene', value: 'glass' });
+
+    nav('soundcloud').click();
+    expect(shown('home')).toBe(true);
+    emit('ui-mode-changed', { mode: 'default', addonHeader: false });
+    expect([shown('home'), shown('soundcloud')]).toEqual([false, true]);
+    emit('settings-section', 'appearance');
+    expect(shown('look')).toBe(true);
+});
+
+it('в Default нет выключателей, которые там не действуют; щелчок не сбрасывает прокрутку, скрытый «Остров» сообщает main про «Вид»', async () => {
+    const { send, emit } = await openSettings({ siteLanguage: 'ru', uiMode: 'default', uiScene: 'vinyl' });
+    for (const id of ['homeWaveRow', 'likeSoundRow', 'effectsModeRow', 'islandEnabledRow']) expect(document.getElementById(id)!.hidden, id).toBe(true);
+    const body = document.querySelector('.page-body')!;
+    body.scrollTop = 120;
+    document.getElementById('addonHeader')!.click();
+    expect(body.scrollTop).toBe(120);
+    emit('settings-section', 'island');
+    expect(send).toHaveBeenLastCalledWith('open-settings', 'look');
+    emit('settings-section', 'music');
+    expect(body.scrollTop).toBe(0);
+    emit('ui-mode-changed', { mode: 'custom', scene: 'vinyl', addonHeader: true, addonIsland: false, sidebar: false, recap: false });
+    for (const id of ['homeWaveRow', 'likeSoundRow', 'effectsModeRow']) expect(document.getElementById(id)!.hidden, id).toBe(false);
 });

@@ -1,6 +1,7 @@
 // «Моя волна»: подбор треков через API сайта и блок первым на главной.
 // Функции ниже уходят на страницу текстом, поэтому они не ссылаются на импорты и константы модуля,
 // только друг на друга по имени: waveScript кладёт их объявления в одну обёртку со скриптом.
+import type { DeckBridge, DeckTrack } from './deck';
 import type { PlaySignal, TrackMeta } from '../types';
 import type { PlaybackSnapshot, PlaybackProgress, LocalMix, LibraryCatalog } from './playbackStore';
 import { installPlaybackPage } from './playbackPage';
@@ -185,6 +186,8 @@ export interface WaveWindow extends Window {
     __scWaveKey?: (action: string) => boolean;
     /** Одно меню трека (wave/menu.ts) для «⋯» нижнего бара (aurora) и режима «Для роликов» */
     __scTrackMenu?: (request: TrackMenuRequest) => boolean;
+    /** Плеер и данные для пластинки, Ctrl+K и ящика (deck.ts) */
+    __scDeck?: DeckBridge;
     // Кэш средних цветов обложек из плавности сайта (pageMotion), ключ это путь трека
     __scmCoverColor?: (key: string) => string | undefined;
     __scmLearnCover?: (key: string, url: string) => void;
@@ -204,6 +207,7 @@ export interface WaveWindow extends Window {
         waveJournal?: WaveJournalApi;
         waveExclusions?: WaveExclusionsApi;
         waveTaste?: { load(userId: number): Promise<unknown> };
+        trackPlays?(userId: number, id: number): Promise<unknown>;
         waveSignals?: { add(userId: number, signals: PlaySignal[]): void };
         waveShelf?: { load(userId: number): Promise<unknown>; save(userId: number, snapshot: object): Promise<unknown> };
         // «Моя музыка»: выбор и режим в настройках, слышанное в клиенте за 3 дня; дослушанное за час для старта волны
@@ -765,8 +769,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
     // Тексты и состояние текста песни объявлены до меню и дока (2.8.6): док при установке сразу спрашивает меню
     // о треке в баре, и пункт «Показать текст» читал их до объявления. Волна падала целиком, главная была пустой
     const LYRICS_T = T.lang === 'ru'
-        ? { show: 'Текст песни', outside: 'Играет не из волны', outsideNext: 'Не из волны · далее {next}', waveFrom: 'Волна по треку', startWave: 'Моя волна', source: 'Текст: {source}', synced: 'в такт', searching: 'Ищу текст…', hide: 'Скрыть текст', showOn: 'Показать текст', chip: 'Текст', waveShort: 'По треку', none: 'Текста этой песни не нашлось', prev: 'Предыдущий трек', next: 'Следующий трек' }
-        : { show: 'Lyrics', outside: 'Playing outside the wave', outsideNext: 'Outside the wave · next {next}', waveFrom: 'Wave from track', startWave: 'My Wave', source: 'Lyrics: {source}', synced: 'synced', searching: 'Looking for lyrics…', hide: 'Hide lyrics', showOn: 'Show lyrics', chip: 'Lyrics', waveShort: 'From track', none: 'No lyrics found for this song', prev: 'Previous track', next: 'Next track' };
+        ? { show: 'Текст песни', full: 'Текст целиком', outside: 'Играет не из волны', outsideNext: 'Не из волны · далее {next}', waveFrom: 'Волна по треку', startWave: 'Моя волна', source: 'Текст: {source}', synced: 'в такт', searching: 'Ищу текст…', hide: 'Скрыть текст', showOn: 'Показать текст', chip: 'Текст', waveShort: 'По треку', none: 'Текста этой песни не нашлось', prev: 'Предыдущий трек', next: 'Следующий трек' }
+        : { show: 'Lyrics', full: 'Full lyrics', outside: 'Playing outside the wave', outsideNext: 'Outside the wave · next {next}', waveFrom: 'Wave from track', startWave: 'My Wave', source: 'Lyrics: {source}', synced: 'synced', searching: 'Looking for lyrics…', hide: 'Hide lyrics', showOn: 'Show lyrics', chip: 'Lyrics', waveShort: 'From track', none: 'No lyrics found for this song', prev: 'Previous track', next: 'Next track' };
     interface CardLyrics { source: string; plain: string; synced: Array<{ at: number; text: string; words?: CardLyricWord[] }> | null }
     const lyricsFor = new Map<number, CardLyrics | null>();
     const lyricsAsked = new Set<number>();
@@ -4234,6 +4238,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         '#sc-wave .scw-btn{height:32px;padding:0 12px;border-radius:4px;background:var(--scw-surface);font-weight:600}',
         '#sc-wave .scw-chip{height:32px;padding:0 12px 0 9px;display:inline-flex;align-items:center;gap:6px;flex:none;border-radius:999px;background:var(--scw-surface);font-weight:700;white-space:nowrap}',
         '#sc-wave .scw-chip svg{width:16px;height:16px;flex:none;fill:currentColor}',
+        '#sc-wave .scw-live{display:none}',
         '#sc-wave .scw-meta.outside{flex-wrap:nowrap;gap:8px}',
         '#sc-wave .scw-sub{margin-top:4px;color:var(--scw-muted);font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
         '.scw-cover{position:relative;width:var(--scw-cover-size);height:var(--scw-cover-size);flex:none;background:var(--scw-tile)}',
@@ -4307,7 +4312,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         '@container scw (max-width:899px){#sc-wave .scw-tiles.scw-shelf{grid-template-columns:repeat(4,minmax(0,1fr))}}',
         '.scw-card{position:relative;min-width:0}',
         // Прокрутка к карточке и раскрытому списку не прячет их под шапкой сайта
-        '.scw-card,.scw-mix{scroll-margin:72px 0 16px}',
+        '#sc-wave,.scw-card,.scw-mix{scroll-margin:72px 0 16px}',
         '#sc-wave .scw-card-open{display:block;width:100%;min-width:0;text-align:left}',
         // Кнопка «слушать» лежит поверх обложки: слой того же размера, что обложка, пропускает клики мимо кнопки
         '.scw-card-over{position:absolute;z-index:2;left:0;top:0;width:100%;aspect-ratio:1;pointer-events:none}',
@@ -5194,6 +5199,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
                 row.classList.toggle('near', Math.abs(i - index) === 1);
                 if (i !== index) for (const word of row.querySelectorAll('.scw-w.on')) word.classList.remove('on');
             }
+            const live = section?.querySelector<HTMLElement>('.scw-live');
+            if (live) live.textContent = rows[index]?.textContent?.trim() ?? '';
             const now = rows[Math.max(0, index)] as HTMLElement | undefined;
             if (now) {
                 const offset = now.offsetTop + now.offsetHeight / 2 - box.clientHeight / 2;
@@ -5304,6 +5311,14 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             top.append(back, play, forward, lines);
             top.classList.add('stepped');
         } else top.append(play, lines);
+        // Живая строка песни под артистом: её показывает сцена «Пластинка», где на маленькой обложке тексту тесно.
+        // Клик открывает текст целиком
+        if (cardTrack && lyrics && lyricsOpen && host.soundcloudAPI?.lyrics) {
+            const live = button('scw-live', 'lyrics-full', LYRICS_T.full);
+            live.title = LYRICS_T.full;
+            if (!lyrics.synced) live.textContent = LYRICS_T.full;
+            lines.append(live);
+        }
         const canvas = el('canvas', 'scw-wf' + (current || outside ? ' live' : ''));
         const meta = el('div', 'scw-meta');
         // Повтор трека (2.15.12): ведёт ту же кнопку, что в нижнем баре сайта; горит, пока включён «повтор трека»
@@ -5407,6 +5422,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         if (cardTrack) applyPalette(glowPaletteOf(cardTrack));
         const quick = renderQuick();
         section.append(body, ...renderTiles(), ...(quick ? [quick] : []), ...librarySection.render(), ...shelfSection.render());
+        // На паузе цикл строк стоит: после пересборки текущая строка ставится один раз отсюда
+        if (showLyrics && lyrics?.synced) syncLyrics();
         // Состояние сменилось: слой уже посчитан в прошлом, класс нового даёт переход, а не рывок
         if (glowFrom.lit !== glowWant.lit || glowFrom.idle !== glowWant.idle) {
             void glow.offsetWidth;
@@ -5895,6 +5912,11 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
                 }
                 return;
             }
+            case 'lyrics-full': {
+                const track = currentCandidate()?.track ?? outsideTrack();
+                if (track) void openLyricsDialog(fromTrack(track));
+                return;
+            }
             case 'lyrics':
                 lyricsOpen = !lyricsOpen;
                 try {
@@ -6112,6 +6134,75 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
     // Лайк ставит кнопка сайта, плашка подтверждает, что вышло: окно могло быть не на главной
     // Меню трека для «⋯» нижнего бара (aurora) и режима «Для роликов»: те же пункты, что по правому клику
     host.__scTrackMenu = (request) => menuSection.open(request);
+    const deckTrack = (track: WaveTrack): DeckTrack => ({ id: track.id, title: (track.title ?? '').trim(), artist: (track.user?.username ?? '').trim(), url: track.permalink_url ?? '', art: artworkUrl(track, 't500x500') });
+    const deckPlaying = (): WaveTrack | null => currentCandidate()?.track ?? outsideTrack();
+    host.__scDeck = {
+        now: () => {
+            const track = deckPlaying();
+            const sound = player?.getCurrentSound();
+            if (!track || !sound) return null;
+            return { ...deckTrack(track), positionMs: positionOf(sound), durationMs: durationOf(sound), playing: !!player?.isPlaying(), liked: likeButton()?.classList.contains('sc-button-selected') ?? false };
+        },
+        seek: (ms) => {
+            const sound = player?.getCurrentSound();
+            if (!sound || !Number.isFinite(ms)) return;
+            seekWatch.note('seek-core');
+            sound.seek(Math.max(0, ms));
+        },
+        setPlaying: (on) => {
+            if (!player?.getCurrentSound() || player.isPlaying() === on) return;
+            if (on) player.playCurrent({ userInitiated: true });
+            else player.pauseCurrent({ userInitiated: true });
+        },
+        speed: (rate) => quietSection.speed(rate),
+        duck: (value) => quietSection.duck(value),
+        next: () => {
+            if (!player || document.querySelector('.playControls .repeatControl')?.classList.contains('m-one')) return null;
+            const { items, index } = queueView();
+            const next = items[index + 1]?.sound?.attributes;
+            const title = (next?.title ?? '').trim();
+            return title ? { title, artist: (next?.user?.username ?? '').trim() } : null;
+        },
+        audio: () => host.__scAudioTap?.() ?? null,
+        lyrics: () => {
+            const found = lyricsFor.get(deckPlaying()?.id ?? 0);
+            return found ? { plain: found.plain, synced: found.synced?.map((line) => ({ at: line.at, text: line.text })) ?? null } : null;
+        },
+        openLyrics: () => {
+            const track = deckPlaying();
+            if (track) void openLyricsDialog(fromTrack(track));
+        },
+        openVersions: () => {
+            const track = deckPlaying();
+            if (track) void versions.open(fromTrack(track));
+        },
+        plays: async (id) => {
+            const user = await ensureUser().catch(() => 0);
+            const value = user ? await host.soundcloudAPI?.trackPlays?.(user, id).catch(() => null) : null;
+            const found = value as { count?: unknown; firstAt?: unknown } | null | undefined;
+            return { count: typeof found?.count === 'number' ? found.count : 0, firstAt: typeof found?.firstAt === 'number' ? found.firstAt : 0 };
+        },
+        likes: async (limit) => {
+            const user = await ensureUser().catch(() => 0);
+            if (!user) return [];
+            const body = await backgroundCall('userTrackLikes', { id: user }, { limit: Math.max(1, Math.min(200, Math.floor(limit))) }).catch(() => null);
+            // Лайк приходит обёрткой {created_at, track}
+            return tracksOf((collection(body) as ({ track?: unknown } | null)[]).map((entry) => entry?.track)).map(deckTrack);
+        },
+        search: async (query) => (await searchTracks(query).catch(() => [])).map(deckTrack),
+        play: (url) => {
+            try {
+                void openTrack(new URL(url, location.origin).pathname, false).then((result) => {
+                    if (result !== 'played' && result !== 'superseded') showToast(T.toastFailed);
+                }, () => showToast(T.toastFailed));
+            } catch {
+                showToast(T.toastFailed);
+            }
+        },
+        go: (path) => void navigate(path),
+        act: (action) => void host.__scWaveKey?.(action),
+        toast: (text) => showToast(text),
+    };
     host.__scWaveKey = (action: string): boolean => {
         const sound = player?.getCurrentSound();
         const track: WaveTrack | null = currentCandidate()?.track ?? (sound ? { ...(sound.attributes ?? {}), id: sound.id } : null);
@@ -6373,6 +6464,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         delete host.__scSeek;
         delete host.__scWaveKey;
         delete host.__scTrackMenu;
+        delete host.__scDeck;
         delete host.__scSaveSession;
         delete host.__scResume;
         delete host.__scRadarCollect;

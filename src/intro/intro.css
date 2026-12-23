@@ -1,174 +1,84 @@
-/* Заставка запуска в стиле установщика (setup/Setup.cs): тёмный #121212, оранжевое свечение снизу, облако из рёбрышек,
-   тонкая полоса прогресса. Потом логотип подбрасывают, он взрывается, и сквозь круг взрыва проступает клиент */
+/* Заставка запуска: чёрный экран и пластинка, которая выезжает из конверта. Ни названия, ни полосы загрузки.
+   Клиент готов: заставка просто гаснет */
 html,
 body {
     margin: 0;
     height: 100%;
     overflow: hidden;
-    background: transparent;
     user-select: none;
     cursor: default;
 }
-.veil {
-    --x: 50%;
-    --y: 50%;
-    position: fixed;
-    inset: 0;
-    background: radial-gradient(120% 90% at 50% 40%, #181818 0%, #121212 60%, #0c0c0c 100%);
-    overflow: hidden;
+body {
+    display: grid;
+    place-items: center;
+    background: #000;
+    transition: opacity 0.28s ease;
 }
-/* Дыра взрыва: радиус круга в маске анимируется напрямую, край чёткий на любом размере */
-@property --r {
-    syntax: '<length>';
-    inherits: false;
-    initial-value: 0px;
-}
-.veil.open {
-    -webkit-mask-image: radial-gradient(circle at var(--x) var(--y), transparent var(--r), #000 calc(var(--r) + 90px));
-    mask-image: radial-gradient(circle at var(--x) var(--y), transparent var(--r), #000 calc(var(--r) + 90px));
-}
-.halo {
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    width: 700px;
-    height: 330px;
-    margin: 0 0 -215px -350px;
-    border-radius: 50%;
-    background: radial-gradient(closest-side, rgba(255, 85, 0, 0.44), rgba(255, 51, 0, 0.13) 55%, transparent);
-    animation: breathe 3.2s ease-in-out infinite alternate;
-    will-change: transform, opacity;
-}
-@keyframes breathe {
-    from {
-        transform: scale(0.92);
-        opacity: 0.75;
-    }
-    to {
-        transform: scale(1.08);
-        opacity: 1;
-    }
-}
-.stage {
-    position: fixed;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding-bottom: 6vh;
-    box-sizing: border-box;
-    font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-    pointer-events: none;
-}
-/* Облако из оранжевых рёбрышек, высоты по профилю логотипа, низ общий */
-.logo {
-    filter: drop-shadow(0 0 26px rgba(255, 85, 0, 0.5));
-    will-change: transform, opacity;
-}
-.bars {
-    display: flex;
-    align-items: flex-end;
-    gap: 3.2px;
-    height: 76px;
-}
-.bars i {
-    display: block;
-    width: 6px;
-    height: calc(var(--h) * 76px);
-    border-radius: 3px;
-    background: #ff5500;
-    transform-origin: 50% 100%;
-    transform: scaleY(0);
-}
-.idle .bars i {
-    animation: eq 1.6s ease-in-out infinite alternate;
-}
-@keyframes eq {
-    from {
-        transform: scaleY(1);
-    }
-    to {
-        transform: scaleY(0.7);
-    }
-}
-.word {
-    margin-top: 22px;
-    display: flex;
-    gap: 9px;
-    font-size: 38px;
-    line-height: 1.1;
-    color: #fff;
+body.out {
     opacity: 0;
-    will-change: transform, opacity;
 }
-.word span {
-    font-weight: 600;
-}
-.word b {
-    font-weight: 700;
-    color: #ff5500;
-}
-.track {
+.record {
+    --size: 88px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
     position: relative;
-    width: 260px;
-    height: 4px;
-    margin-top: 34px;
-    border-radius: 2px;
-    background: #2a2a2a;
-    overflow: hidden;
-    opacity: 0;
+    width: var(--size);
+    height: var(--size);
+    /* Конверт с выехавшей пластинкой стоит по центру окна, а не сам конверт */
+    translate: -21% 0;
+    animation: show 0.3s ease both;
 }
-.fill {
+.record i {
     position: absolute;
     inset: 0;
-    border-radius: 2px;
-    background: linear-gradient(90deg, #ff8800, #ff3300);
-    transform-origin: 0 50%;
-    transform: scaleX(0);
-    will-change: transform;
-    overflow: hidden;
 }
-.fill::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 90px;
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 240, 220, 0.63), rgba(255, 255, 255, 0));
-    animation: shim 1.4s linear infinite;
+.sleeve {
+    border-radius: 6px;
+    background: #ff5500;
 }
-@keyframes shim {
+.disc,
+.label {
+    border-radius: 50%;
+    animation: slide 0.7s var(--ease) 0.12s both;
+}
+.disc {
+    background:
+        conic-gradient(from 20deg, transparent 0 8%, rgba(255, 255, 255, 0.16) 13%, transparent 19% 56%, rgba(255, 255, 255, 0.1) 63%, transparent 70%),
+        repeating-radial-gradient(circle, #101010 0 1.4px, #1f1f1f 1.8px 2.6px);
+}
+/* Крутится только яблоко: блики на дорожках стоят, как у настоящей пластинки под лампой */
+.label {
+    scale: 0.36;
+    background: radial-gradient(circle, #000 0 9%, transparent 10%), conic-gradient(#ff5500 0 50%, #ff7a33 50% 100%);
+    animation:
+        slide 0.7s var(--ease) 0.12s both,
+        spin 1.8s linear infinite;
+}
+@keyframes show {
     from {
-        transform: translateX(-100px);
+        opacity: 0;
+    }
+}
+@keyframes slide {
+    from {
+        translate: 0 0;
     }
     to {
-        transform: translateX(280px);
+        translate: 46% 0;
     }
 }
-html.scm-reduce .halo,
-html.scm-reduce .fill::after,
-html.scm-reduce .idle .bars i {
-    animation: none;
+@keyframes spin {
+    to {
+        rotate: 360deg;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
-    .halo,
-    .fill::after,
-    .idle .bars i {
+    .record,
+    .disc,
+    .label {
         animation: none;
     }
-}
-.fx {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    overflow: hidden;
-}
-.fx i {
-    position: absolute;
-    left: 0;
-    top: 0;
-    display: block;
-    will-change: transform, opacity;
+    .disc,
+    .label {
+        translate: 46% 0;
+    }
 }

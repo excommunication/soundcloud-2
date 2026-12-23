@@ -737,6 +737,18 @@ export class HistoryIndex {
         );
     }
 
+    /** Сколько раз трек дослушан (покрытие от 80% или конец трека, повтор по кругу тоже в счёт) и когда включён впервые */
+    public trackPlays(userId: unknown, id: unknown): { count: number; firstAt: number } {
+        if (!isId(userId) || !isId(id)) return { count: 0, firstAt: 0 };
+        const row = this.guarded(userId, ({ db }) => [
+            db.prepare(
+                "select coalesce(sum(p.away = 0 and ((p.dur > 0 and min(p.heard, coalesce(p.covered, p.heard)) >= p.dur * 0.8) or (p.dur <= 0 and p.end = 'done'))), 0) as count, " +
+                    'coalesce(min(p.at), 0) as firstAt from plays p where p.id = ?',
+            ).get(id) as Values,
+        ])[0];
+        return row ? { count: num(row.count), firstAt: num(row.firstAt) } : { count: 0, firstAt: 0 };
+    }
+
     /** Прослушивания с момента since для модели вкуса, старые сверху. Закрытие клиента (stop) тоже здесь: слышанное до него не пропадает */
     public tastePlays(userId: unknown, since: number): TastePlay[] {
         if (!isId(userId)) return [];

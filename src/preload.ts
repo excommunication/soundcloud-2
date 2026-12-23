@@ -344,13 +344,13 @@ contextBridge.exposeInMainWorld('soundcloudAPI', {
     setBeat: (value: unknown) => {
         ipcRenderer.send('soundcloud:beat-amount', value);
     },
-    // Удар в треке для эквалайзера острова (сила 0..1): шлёт аврора, только пока остров просит
-    islandBeat: (strength: unknown) => {
-        ipcRenderer.send('soundcloud:island-beat', strength);
-    },
     // Меню кнопки эффектов в плеере: режим full, light, solid или off, значение проверяет main
     setEffectsMode: (mode: unknown) => {
         ipcRenderer.send('soundcloud:effects-mode', mode);
+    },
+    // Команды клиента из строки Ctrl+K: имя проверяет main по списку
+    command: (name: unknown) => {
+        ipcRenderer.send('soundcloud:command', name);
     },
     // Кнопка с часами в блоке «Моей волны»: та же история, что по Ctrl+H
     openHistory: () => {
@@ -370,6 +370,8 @@ contextBridge.exposeInMainWorld('soundcloudAPI', {
     waveTaste: {
         load: (userId: number): Promise<unknown> => ipcRenderer.invoke('soundcloud:wave-taste', userId),
     },
+    // Сколько раз трек дослушан и когда включён впервые: сторона Б пластинки
+    trackPlays: (userId: number, id: number): Promise<unknown> => ipcRenderer.invoke('soundcloud:track-plays', userId, id),
     // Подборки дня: снимок до полуночи и треки, звучавшие за 30 дней; снимок проверяет main
     waveShelf: {
         load: (userId: number): Promise<unknown> => ipcRenderer.invoke('soundcloud:wave-shelf:load', userId),

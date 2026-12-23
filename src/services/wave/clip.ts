@@ -10,7 +10,7 @@
 // Black (шрифт вшит в клиент, OFL), пробел — пауза.
 // 2.11.0: полоса времени стала волной, которая бьётся в такт (анализатор на цепочке звука сайта), кнопка записи ролика в MP4 (R,
 // Shift+R — 15 с; кадр страницы снимает getDisplayMedia, в файл идёт только вырез кадра и звук трека), «Эффекты на бит» (B) и значок
-// sc2 с QR-кодом (Q). Всё это выключено, пока режим закрыт, и не работает при «уменьшить движение».
+// sc2 с QR-кодом (Q). Вид «Винил» (D): вместо обложки во всю ширину конверт с крутящейся пластинкой. Всё это выключено, пока режим закрыт, и не работает при «уменьшить движение».
 // Раздел страницы волны: installClip уходит на страницу текстом (pageHelpers в wave.ts) и ни на что снаружи не ссылается
 import type { ClipFailReason } from '../clipFail';
 export interface ClipWord {
@@ -231,8 +231,8 @@ export function clipCrop(frameW: number, frameH: number, viewW: number, viewH: n
 export function installClip(core: ClipCore): ClipSection {
     const ru = core.lang === 'ru';
     const T = ru
-        ? { mode: 'Для роликов', open: 'Обложка на всё окно для роликов', close: 'Свернуть, Esc', vertical: 'Кадр 9:16, V', text: 'Подписи, H', full: 'Полный экран, F', nothing: 'Сейчас ничего не играет', lyrics: 'Текст: {style}, L', side: 'Текст сбоку, P', flow: 'поток', punch: 'удар', off: 'выключен', searching: 'Ищу текст…', seek: 'Перемотка', controls: 'Управление', back: 'Назад на 10 с', forward: 'Вперёд на 10 с', prevTrack: 'Предыдущий трек, Shift+N', nextTrack: 'Следующий трек, N', play: 'Играть, пробел', pause: 'Пауза, пробел', mute: 'Выключить звук, M', unmute: 'Включить звук, M', volume: 'Громкость', like: 'Нравится', unlike: 'Убрать из понравившихся', noLike: 'Лайк недоступен', rec: 'Записать ролик, R (Shift+R: 15 с)', recStop: 'Остановить запись, R', fxLabel: 'Эффекты на бит, B', qr: 'Значок sc2 и QR, Q', recNo: 'Запись недоступна: клиент без поддержки захвата', recFail: 'Не удалось начать запись кадра', recDenied: 'Нет доступа к захвату окна', recNotFound: 'Нет окна для захвата', recNoAudio: 'Запись пойдёт без звука: звук сайта недоступен', recSaved: 'Ролик сохранён: {name}', recWebm: 'MP4 здесь не пишется, сохранён WebM: {name}', recSaveFail: 'Ролик не сохранился', recEmpty: 'Запись пустая, файл не создан', qrTitle: 'sc2 на GitHub', menu: 'Действия с треком', snow: 'Снег, S' }
-        : { mode: 'For videos', open: 'Full-window cover for videos', close: 'Close, Esc', vertical: '9:16 frame, V', text: 'Captions, H', full: 'Full screen, F', nothing: 'Nothing is playing', lyrics: 'Lyrics: {style}, L', side: 'Lyrics beside the cover, P', flow: 'flow', punch: 'punch', off: 'off', searching: 'Looking for lyrics…', seek: 'Seek', controls: 'Controls', back: 'Back 10 s', forward: 'Forward 10 s', prevTrack: 'Previous track, Shift+N', nextTrack: 'Next track, N', play: 'Play, Space', pause: 'Pause, Space', mute: 'Mute, M', unmute: 'Unmute, M', volume: 'Volume', like: 'Like', unlike: 'Unlike', noLike: 'Like unavailable', rec: 'Record a clip, R (Shift+R: 15 s)', recStop: 'Stop recording, R', fxLabel: 'Beat effects, B', qr: 'sc2 badge and QR, Q', recNo: 'Recording unavailable: this client cannot capture', recFail: 'Could not start capturing the frame', recDenied: 'No access to window capture', recNotFound: 'No window to capture', recNoAudio: 'Recording without sound: the site audio is unavailable', recSaved: 'Clip saved: {name}', recWebm: 'MP4 is not supported here, saved WebM: {name}', recSaveFail: 'The clip could not be saved', recEmpty: 'Nothing was recorded, no file created', qrTitle: 'sc2 on GitHub', menu: 'Track actions', snow: 'Snow, S' };
+        ? { mode: 'Для роликов', open: 'Обложка на всё окно для роликов', close: 'Свернуть, Esc', vertical: 'Кадр 9:16, V', text: 'Подписи, H', full: 'Полный экран, F', nothing: 'Сейчас ничего не играет', lyrics: 'Текст: {style}, L', side: 'Текст сбоку, P', flow: 'поток', punch: 'удар', off: 'выключен', searching: 'Ищу текст…', seek: 'Перемотка', controls: 'Управление', back: 'Назад на 10 с', forward: 'Вперёд на 10 с', prevTrack: 'Предыдущий трек, Shift+N', nextTrack: 'Следующий трек, N', play: 'Играть, пробел', pause: 'Пауза, пробел', mute: 'Выключить звук, M', unmute: 'Включить звук, M', volume: 'Громкость', like: 'Нравится', unlike: 'Убрать из понравившихся', noLike: 'Лайк недоступен', rec: 'Записать ролик, R (Shift+R: 15 с)', recStop: 'Остановить запись, R', fxLabel: 'Эффекты на бит, B', qr: 'Значок sc2 и QR, Q', recNo: 'Запись недоступна: клиент без поддержки захвата', recFail: 'Не удалось начать запись кадра', recDenied: 'Нет доступа к захвату окна', recNotFound: 'Нет окна для захвата', recNoAudio: 'Запись пойдёт без звука: звук сайта недоступен', recSaved: 'Ролик сохранён: {name}', recWebm: 'MP4 здесь не пишется, сохранён WebM: {name}', recSaveFail: 'Ролик не сохранился', recEmpty: 'Запись пустая, файл не создан', qrTitle: 'sc2 на GitHub', menu: 'Действия с треком', snow: 'Снег, S', vinyl: 'Винил, D' }
+        : { mode: 'For videos', open: 'Full-window cover for videos', close: 'Close, Esc', vertical: '9:16 frame, V', text: 'Captions, H', full: 'Full screen, F', nothing: 'Nothing is playing', lyrics: 'Lyrics: {style}, L', side: 'Lyrics beside the cover, P', flow: 'flow', punch: 'punch', off: 'off', searching: 'Looking for lyrics…', seek: 'Seek', controls: 'Controls', back: 'Back 10 s', forward: 'Forward 10 s', prevTrack: 'Previous track, Shift+N', nextTrack: 'Next track, N', play: 'Play, Space', pause: 'Pause, Space', mute: 'Mute, M', unmute: 'Unmute, M', volume: 'Volume', like: 'Like', unlike: 'Unlike', noLike: 'Like unavailable', rec: 'Record a clip, R (Shift+R: 15 s)', recStop: 'Stop recording, R', fxLabel: 'Beat effects, B', qr: 'sc2 badge and QR, Q', recNo: 'Recording unavailable: this client cannot capture', recFail: 'Could not start capturing the frame', recDenied: 'No access to window capture', recNotFound: 'No window to capture', recNoAudio: 'Recording without sound: the site audio is unavailable', recSaved: 'Clip saved: {name}', recWebm: 'MP4 is not supported here, saved WebM: {name}', recSaveFail: 'The clip could not be saved', recEmpty: 'Nothing was recorded, no file created', qrTitle: 'sc2 on GitHub', menu: 'Track actions', snow: 'Snow, S', vinyl: 'Vinyl, D' };
     const ICON: Record<string, string> = {
         clip: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 1h7A1.5 1.5 0 0 1 13 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-11A1.5 1.5 0 0 1 4.5 1zm.2 1.5v11h6.6v-11zM6.9 5.6l3.2 2.1-3.2 2.1z"/></svg>',
         close: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.4 8 6.9l4.5-4.5 1.1 1.1L9.1 8l4.5 4.5-1.1 1.1L8 9.1l-4.5 4.5-1.1-1.1L6.9 8 2.4 3.5z"/></svg>',
@@ -256,6 +256,7 @@ export function installClip(core: ClipCore): ClipSection {
         fx: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 1.5l1.5 4L12.5 7 8.5 8.5 7 12.5 5.5 8.5 1.5 7l4-1.5zM12.5 9l.8 2.2L15.5 12l-2.2.8-.8 2.2-.8-2.2L9.5 12l2.2-.8z"/></svg>',
         qr: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zm1.4 1.4v2.2h2.2V3.4zM9 2h5v5H9zm1.4 1.4v2.2h2.2V3.4zM2 9h5v5H2zm1.4 1.4v2.2h2.2v-2.2zM9 9h2v2H9zm3 0h2v2h-2zm-3 3h2v2H9zm3 1h2v1h-2z"/></svg>',
         snow: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.25 1h1.5v2.2l1.4-1.1.9 1.2-2.3 1.8v2.2l1.9-1.1.4-2.9 1.5.2-.3 1.8 1.9-1.1.75 1.3-1.9 1.1 1.7.7-.6 1.4-2.7-1.1L9.5 8l1.9 1.1 2.7-1.1.6 1.4-1.7.7 1.9 1.1-.75 1.3-1.9-1.1.3 1.8-1.5.2-.4-2.9-1.9-1.1v2.2l2.3 1.8-.9 1.2-1.4-1.1V15h-1.5v-2.2l-1.4 1.1-.9-1.2 2.3-1.8V8.7l-1.9 1.1-.4 2.9-1.5-.2.3-1.8-1.9 1.1-.75-1.3 1.9-1.1-1.7-.7.6-1.4 2.7 1.1L6.5 8 4.6 6.9l-2.7 1.1-.6-1.4 1.7-.7-1.9-1.1.75-1.3 1.9 1.1-.3-1.8 1.5-.2.4 2.9 1.9 1.1V5.1L5 3.3l.9-1.2 1.4 1.1z"/></svg>',
+        vinyl: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"/></svg>',
         // Три точки: меню трека, то же, что по правому клику
         dots: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>',
         heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.6-4.55-9.33-9.4C1.5 7.6 3.6 4 7.15 4c2.05 0 3.56 1.1 4.85 2.85C13.29 5.1 14.8 4 16.85 4c3.55 0 5.65 3.6 4.48 6.9C19.6 15.75 12 20.3 12 20.3z"/></svg>',
@@ -469,6 +470,29 @@ export function installClip(core: ClipCore): ClipSection {
             '.scc-qr .scq-b{transform-box:fill-box;transform-origin:50% 50%;animation:scq-eq .95s ease-in-out infinite alternate;animation-delay:calc(var(--i) * -.23s)}',
             '@keyframes scq-eq{0%{transform:scaleY(.32)}55%{transform:scaleY(1)}100%{transform:scaleY(.6)}}',
             '.scc:not(.playing) .scc-qr .scq-b{animation-play-state:paused}',
+            // ===== Вид «Винил» (D): конверт с пластинкой вместо обложки. Только DOM, поэтому попадает в запись =====
+            // Обложка остаётся блоком для текста, а картинка переезжает на конверт поверх пластинки. --va это сторона конверта,
+            // отступ резервирует место под выехавший край, чтобы пара стояла по центру кадра
+            '.scc.vinyl .scc-art{--va:min(calc(var(--scc-w) * .56),calc(var(--scc-h) * .62));width:var(--va);margin-right:calc(var(--va) * .44);overflow:visible;background:none!important;box-shadow:none}',
+            '.scc-sleeve,.scc-disc{position:absolute;border-radius:inherit;pointer-events:none}',
+            '.scc-sleeve{inset:0;background:var(--scc-img,none) center/cover no-repeat;background-color:#111;box-shadow:0 40px 90px -30px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.08),0 0 calc(var(--k) * 80px) calc(var(--k) * 6px) color-mix(in srgb,var(--sca-c1,#ff5500) 45%,transparent)}',
+            // Дорожки и блики стоят, крутится яблоко с обложкой. На паузе пластинка выглядывает чуть-чуть, с музыкой выезжает
+            '.scc-disc{inset:3%;border-radius:50%;translate:16% 0;transition:translate .7s cubic-bezier(.2,.8,.2,1);box-shadow:0 30px 60px -24px #000,inset 0 0 0 1px rgba(255,255,255,.1);' +
+                'background:conic-gradient(from 20deg,transparent 0 8%,rgba(255,255,255,.13) 13%,transparent 19% 56%,rgba(255,255,255,.09) 63%,transparent 70%),repeating-radial-gradient(circle,#0b0b0b 0 1.4px,#1a1a1a 1.8px 2.6px)}',
+            '.scc-disc>i{position:absolute;inset:30%;border-radius:50%;background:radial-gradient(circle,#050505 0 5%,transparent 6%),var(--scc-img,none) center/cover no-repeat;background-color:var(--sca-c1,#ff5500);animation:scc-spin 1.8s linear infinite}',
+            '.scc.playing .scc-disc{translate:46% 0}',
+            '.scc:not(.playing) .scc-disc>i{animation-play-state:paused}',
+            '.scc.vinyl .scc-art>.scc-lyr{z-index:1;overflow:hidden;border-radius:inherit}',
+            // Где сбоку места нет (9:16 и колонка с текстом рядом), пластинка выезжает вверх
+            '.scc.vinyl.vertical:not(.side) .scc-art,.scc.vinyl.side:not(.vertical) .scc-art{margin:calc(var(--va) * .44) 0 0;justify-self:center}',
+            '.scc.vinyl.vertical:not(.side) .scc-art{--va:min(calc(var(--scc-w) * .76),calc(var(--scc-h) * .46))}',
+            '.scc.vinyl.side:not(.vertical) .scc-art{--va:min(calc(var(--scc-w) * .34),calc(var(--scc-h) * .46))}',
+            '.scc.vinyl.vertical:not(.side) .scc-disc,.scc.vinyl.side:not(.vertical) .scc-disc{translate:0 -16%}',
+            '.scc.vinyl.playing.vertical:not(.side) .scc-disc,.scc.vinyl.playing.side:not(.vertical) .scc-disc{translate:0 -46%}',
+            '.scc.vinyl.vertical.side .scc-art{--va:min(calc(var(--scc-w) * .56),calc(var(--scc-h) * .32));width:var(--va)}',
+            // Копии картинки для разъезда RGB без обрезки торчали бы углами
+            '.scc.vinyl .scc-art::before,.scc.vinyl .scc-art::after{border-radius:inherit}',
+            'html.scm-reduce .scc-disc,html.scm-reduce .scc-disc>i{transition:none;animation:none}',
             '.scc-empty{font-size:18px;color:rgba(255,255,255,.7)}',
             // Кнопка режима в карточке и в баре
             '.scc-open{all:unset;box-sizing:border-box;width:32px;height:32px;border-radius:999px;display:inline-grid;place-items:center;flex:none;cursor:pointer;color:rgba(255,255,255,.75);transition:background-color .15s,color .15s,transform .15s}',
@@ -550,6 +574,8 @@ export function installClip(core: ClipCore): ClipSection {
     // Эффекты на бит и значок с QR (2.11.0): по умолчанию выключены, помнятся между запусками
     let fx = read('sc2-clip-fx') === 'on';
     let qrOn = read('sc2-clip-qr') === 'on';
+    // «Винил»: конверт с пластинкой вместо обложки, по умолчанию выключен
+    let vinyl = read('sc2-clip-vinyl') === 'on';
     // Снег поверх кадра: для зимних роликов, помнится между запусками
     let snowOn = read('sc2-clip-snow') === 'on';
     // Только системное «Отключить анимации»: флажок «Меньше анимаций» и режимы эффектов (класс scm-reduce) режим роликов не упрощают
@@ -610,6 +636,9 @@ export function installClip(core: ClipCore): ClipSection {
         layer.querySelector('[data-clip="fx"]')?.setAttribute('aria-pressed', String(fx));
         layer.querySelector('[data-clip="qr"]')?.setAttribute('aria-pressed', String(qrOn));
         layer.classList.toggle('qr', qrOn);
+        layer.querySelector('[data-clip="vinyl"]')?.setAttribute('aria-pressed', String(vinyl));
+        layer.classList.toggle('vinyl', vinyl);
+        syncVinyl();
         layer.querySelector('[data-clip="snow"]')?.setAttribute('aria-pressed', String(snowOn));
         syncFx();
         syncQr();
@@ -629,6 +658,23 @@ export function installClip(core: ClipCore): ClipSection {
             lyr.setAttribute('aria-pressed', String(lyricStyle === 'flow'));
             lyr.setAttribute('aria-label', label);
             lyr.title = label;
+        }
+    }
+    /** Пластинка и конверт лежат под текстом; выключенный вид не оставляет узлов */
+    function syncVinyl(): void {
+        const art = layer?.querySelector<HTMLElement>('.scc-art');
+        if (!art) return;
+        const disc = art.querySelector('.scc-disc');
+        if (!vinyl) {
+            disc?.remove();
+            art.querySelector('.scc-sleeve')?.remove();
+        } else if (!disc) {
+            const record = document.createElement('div');
+            record.className = 'scc-disc';
+            record.append(document.createElement('i'));
+            const sleeve = document.createElement('div');
+            sleeve.className = 'scc-sleeve';
+            art.prepend(record, sleeve);
         }
     }
     function paint(): void {
@@ -674,6 +720,7 @@ export function installClip(core: ClipCore): ClipSection {
             frame.append(art, text, bar);
             buildWave(bar);
             lyrKey = '';
+            syncVinyl();
             syncFx();
             syncQr();
         }
@@ -1751,8 +1798,8 @@ export function installClip(core: ClipCore): ClipSection {
         if (!layer || event.ctrlKey || event.metaKey || event.altKey) return;
         const key = event.key.toLowerCase();
         const target = event.target instanceof Element ? event.target : null;
-        // Открыто меню трека: стрелки, Escape и прочие клавиши его, режим их не перехватывает
-        if (target?.closest('[role="menu"]')) return;
+        // Открыто меню трека или строка Ctrl+K: клавиши их, режим не перехватывает
+        if (target?.closest('[role="menu"],.scb-root')) return;
         // Дорожка громкости в фокусе: стрелки и Home/End меняют громкость, а не перематывают
         const volumeKeys: Record<string, number> = { ArrowUp: 0.05, ArrowRight: 0.05, ArrowDown: -0.05, ArrowLeft: -0.05, Home: -1, End: 1 };
         if (target?.closest('.scc-vtrack') && event.key in volumeKeys) {
@@ -1801,6 +1848,8 @@ export function installClip(core: ClipCore): ClipSection {
             if (!event.repeat) toggleSnow();
         } else if (key === 'q' || key === 'й') {
             if (!event.repeat) toggleQr();
+        } else if (key === 'd' || key === 'в') {
+            if (!event.repeat) toggleVinyl();
         }
         else if (event.key === ' ') core.togglePlay();
         else if (event.key === 'ArrowRight') seekBy(event.shiftKey ? 15000 : 5000);
@@ -1928,6 +1977,14 @@ export function installClip(core: ClipCore): ClipSection {
         lyrKey = '';
         paint();
     }
+    function toggleVinyl(): void {
+        vinyl = !vinyl;
+        save('sc2-clip-vinyl', vinyl ? 'on' : 'off');
+        layout();
+        // Обложка сменила размер: строки и слои эффектов встают заново
+        lyrLine = -2;
+        if (fx) fxPlace();
+    }
     function toggleSide(): void {
         side = !side;
         save('sc2-clip-side', side ? 'on' : 'off');
@@ -1965,13 +2022,14 @@ export function installClip(core: ClipCore): ClipSection {
         frame.className = 'scc-frame';
         const tools = document.createElement('div');
         tools.className = 'scc-tools';
-        tools.append(tool('vertical', T.vertical, 'vertical'), tool('lyrics', T.lyrics, 'lyrics'), tool('side', T.side, 'side'), tool('text', T.text, 'text'), tool('rec', T.rec, 'rec'), tool('fx', T.fxLabel, 'fx'), tool('qr', T.qr, 'qr'), tool('snow', T.snow, 'snow'), tool('full', T.full, 'full'), ...menuTool(), tool('close', T.close, 'close'));
+        tools.append(tool('vertical', T.vertical, 'vertical'), tool('lyrics', T.lyrics, 'lyrics'), tool('side', T.side, 'side'), tool('vinyl', T.vinyl, 'vinyl'), tool('text', T.text, 'text'), tool('rec', T.rec, 'rec'), tool('fx', T.fxLabel, 'fx'), tool('qr', T.qr, 'qr'), tool('snow', T.snow, 'snow'), tool('full', T.full, 'full'), ...menuTool(), tool('close', T.close, 'close'));
         tools.addEventListener('click', (event) => {
             const control = (event.target as Element | null)?.closest<HTMLElement>('[data-clip]');
             switch (control?.dataset.clip) {
                 case 'vertical': toggleVertical(); break;
                 case 'lyrics': cycleLyrics(); break;
                 case 'side': toggleSide(); break;
+                case 'vinyl': toggleVinyl(); break;
                 case 'text': toggleText(); break;
                 case 'rec': toggleRecord(false); break;
                 case 'fx': toggleFx(); break;

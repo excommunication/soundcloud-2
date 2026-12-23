@@ -301,9 +301,9 @@ it('ПКМ по треку в списке: меню и волна от этог
 
     const event = rightClick(row.querySelector('.soundTitle__title')!);
     expect(event.defaultPrevented).toBe(true);
-    // Верхний уровень короткий, остальное в подменю «Ещё волны», «Ещё», «Скрыть» (панели идут после меню)
-    expect(menuActs()).toEqual(['queue-next', 'queue-last', 'wave-track', 'copy-link', 'dislike', 'wave-artist', 'artist-all', 'more', 'pick', 'versions', 'later', 'hide-family', 'hide-artist']);
-    expect(rootActs()).toEqual(['queue-next', 'queue-last', 'wave-track', 'sub:waves', 'copy-link', 'sub:more', 'dislike', 'sub:hide']);
+    // Верхний уровень короткий, остальное в подменю «Ещё волны» и «Ещё» (панели идут после меню)
+    expect(menuActs()).toEqual(['queue-next', 'wave-track', 'dislike', 'wave-artist', 'artist-all', 'more', 'queue-last', 'pick', 'versions', 'copy-link', 'later', 'hide-family', 'hide-artist']);
+    expect(rootActs()).toEqual(['queue-next', 'wave-track', 'dislike', 'sub:waves', 'sub:more']);
     choose('wave-track');
     expect(document.querySelector('.scw-menu')).toBeNull();
     // Трек из списка сайта волне ещё не знаком: плашка без названия, сразу, до ответа сайта
@@ -337,9 +337,9 @@ it('меню мышью без фокуса на пункте, стрелки и
     expect(menu.style.transformOrigin).toMatch(/px top$/);
     const key = (name: string): void => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
     key('ArrowUp');
-    // Последний пункт верхнего уровня: кнопка подменю «Скрыть»
+    // Последний пункт верхнего уровня: кнопка подменю «Ещё»
     const hideTrigger = document.activeElement as HTMLElement;
-    expect(hideTrigger.dataset.sub).toBe('hide');
+    expect(hideTrigger.dataset.sub).toBe('more');
     expect(hideTrigger.getAttribute('aria-haspopup')).toBe('menu');
     expect(hideTrigger.getAttribute('aria-expanded')).toBe('false');
     const hidePanel = document.getElementById(hideTrigger.getAttribute('aria-controls')!)!;
@@ -349,11 +349,11 @@ it('меню мышью без фокуса на пункте, стрелки и
     key('ArrowRight');
     expect(hidePanel.hidden).toBe(false);
     expect(hideTrigger.getAttribute('aria-expanded')).toBe('true');
-    expect((document.activeElement as HTMLElement).dataset.menu).toBe('later');
+    expect((document.activeElement as HTMLElement).dataset.menu).toBe('queue-last');
     key('End');
     expect((document.activeElement as HTMLElement).dataset.menu).toBe('hide-artist');
     key('ArrowDown');
-    expect((document.activeElement as HTMLElement).dataset.menu).toBe('later');
+    expect((document.activeElement as HTMLElement).dataset.menu).toBe('queue-last');
     key('ArrowLeft');
     expect(hidePanel.hidden).toBe(true);
     expect(hideTrigger.getAttribute('aria-expanded')).toBe('false');
@@ -369,7 +369,7 @@ it('меню мышью без фокуса на пункте, стрелки и
     // Enter на кнопке подменю (клик без мыши) тоже открывает его и ведёт внутрь; пункт из подменю закрывает всё
     hideTrigger.click();
     expect(hidePanel.hidden).toBe(false);
-    expect((document.activeElement as HTMLElement).dataset.menu).toBe('later');
+    expect((document.activeElement as HTMLElement).dataset.menu).toBe('queue-last');
     key('Escape');
     key('Escape');
     expect(document.querySelector('.scw-menu')).toBeNull();
@@ -399,15 +399,15 @@ it('одно меню трека: «⋯» карточки, __scTrackMenu бар
     await vi.advanceTimersByTimeAsync(100);
     document.querySelector<HTMLButtonElement>('#sc-wave .scw-play')!.click();
     await vi.advanceTimersByTimeAsync(1100);
-    const core = ['queue-next', 'queue-last', 'wave-track', 'copy-link', 'dislike', 'wave-artist', 'artist-all', 'more', 'pick', 'versions', 'later', 'hide-family', 'hide-artist'];
+    const core = ['queue-next', 'wave-track', 'dislike', 'wave-artist', 'artist-all', 'more', 'queue-last', 'pick', 'versions', 'copy-link', 'later', 'hide-family', 'hide-artist'];
     // У треков волны в тесте нет ссылки: «Скопировать ссылку» появляется только там, где ссылка есть
-    const playing = ['drop', ...core.filter((act) => act !== 'copy-link')];
+    const playing = core.filter((act) => act !== 'copy-link').flatMap((act) => (act === 'queue-last' ? ['drop', act] : [act]));
     // Строка списка (не играет): общий набор без «К дропу»
     rightClick(row.querySelector('.soundTitle__title')!);
     expect(menuActs()).toEqual(core);
     document.querySelector<HTMLElement>('.scw-menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
-    // «⋯» карточки волны: играющий трек, «К дропу» первым, дальше тот же набор
+    // «⋯» карточки волны: играющий трек, «К дропу» в начале «Ещё», остальное тот же набор
     const dots = document.querySelector<HTMLButtonElement>('#sc-wave [data-act="track-menu"]')!;
     expect(dots.getAttribute('aria-haspopup')).toBe('menu');
     dots.click();
@@ -429,17 +429,18 @@ it('одно меню трека: «⋯» карточки, __scTrackMenu бар
     const follow = vi.fn();
     const open = (window as unknown as { __scTrackMenu(request: object): boolean }).__scTrackMenu;
     expect(open({ anchor: bar, byKeyboard: true, extras: [{ id: 'follow', label: 'Follow', run: follow }] })).toBe(true);
-    // Пункты места уходят в подменю «Ещё», первыми
-    expect(menuActs()).toEqual([...playing.slice(0, 8), 'x:follow', ...playing.slice(8)]);
-    expect(document.querySelector('#scw-msub-more > .scw-mi')?.getAttribute('data-menu')).toBe('x:follow');
-    expect((document.activeElement as HTMLElement).dataset.menu).toBe('drop');
+    // Пункты места (ушедшие из бара кнопки) своим подменю «Плеер», между волнами и «Ещё»
+    expect(menuActs()).toEqual([...playing.slice(0, 6), 'x:follow', ...playing.slice(6)]);
+    expect(rootActs()).toEqual(['queue-next', 'wave-track', 'dislike', 'sub:waves', 'sub:bar', 'sub:more']);
+    expect(document.querySelector('.scw-msub [data-menu="x:follow"]')).not.toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.menu).toBe('queue-next');
     // У играющего трека подсказка сочетания клавиш справа
     expect(document.querySelector('.scw-menu [data-menu="drop"]')?.getAttribute('aria-keyshortcuts')).toBe('Control+J');
     const key = (name: string): void => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
     key('End');
-    expect((document.activeElement as HTMLElement).dataset.sub).toBe('hide');
+    expect((document.activeElement as HTMLElement).dataset.sub).toBe('more');
     key('Home');
-    expect((document.activeElement as HTMLElement).dataset.menu).toBe('drop');
+    expect((document.activeElement as HTMLElement).dataset.menu).toBe('queue-next');
     choose('x:follow');
     expect(follow).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(bar);
@@ -5197,4 +5198,16 @@ it('общее поле шапки: ничего не нашлось — пон�
     await vi.advanceTimersByTimeAsync(3000);
     expect(document.querySelector('.scw-toast')?.textContent).toBe('Nothing fitting found. Try putting it differently');
     expect((document.getElementById('sc-vibe') as HTMLElement).hidden).toBe(true);
+});
+
+it('мост плеера: лайки для ящика достаются из обёртки {created_at, track}, пустые записи пропускаются', async () => {
+    const track: WaveTrack = { id: 4101, kind: 'track', title: 'Лайкнутый', duration: 180000, permalink_url: 'https://soundcloud.com/a/liked', user: { id: 5, username: 'A' } };
+    const site = fakeSite(() => [], (name) => (name === 'userTrackLikes' ? { collection: [{ created_at: '2026-01-01T00:00:00Z', kind: 'like', track }, null, { kind: 'like' }] } : undefined));
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    const deck = (window as unknown as { __scDeck: { likes(limit: number): Promise<{ id: number; title: string }[]> } }).__scDeck;
+    const answer = deck.likes(50);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await answer).map((item) => [item.id, item.title])).toEqual([[4101, 'Лайкнутый']]);
+    expect(site.api.callEndpoint).toHaveBeenCalledWith('userTrackLikes', { id: expect.any(Number) }, { limit: 50 });
 });

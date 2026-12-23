@@ -33,8 +33,8 @@ function setup(settings: Record<string, unknown> = {}) {
         presence: () => presence,
         webhooks: () => webhooks,
         previewPresence: vi.fn(),
+        command: vi.fn(),
         setBeat: vi.fn(),
-        islandBeat: vi.fn(),
         setEffectsMode: vi.fn(),
         updateThumbar: vi.fn(),
     };
@@ -137,6 +137,14 @@ describe('обработчики страницы сайта', () => {
         await ipc.send('soundcloud:player-area', site, 80, 900);
         expect(history.show).toHaveBeenCalledOnce();
         expect(history.setPlayerArea).toHaveBeenCalledWith(80, 900);
+    });
+    it('команды из Ctrl+K: только известные имена и только от сайта', async () => {
+        const { ipc, site, deps } = setup();
+        await ipc.send('soundcloud:command', site, 'look-custom');
+        await ipc.send('soundcloud:command', site, 'quit');
+        await ipc.send('soundcloud:command', fakeEvent(), 'settings');
+        expect(deps.command).toHaveBeenCalledOnce();
+        expect(deps.command).toHaveBeenCalledWith('look-custom');
     });
     it('ползунок бита: только число от сайта, значение зажимается в 0..100', async () => {
         const { ipc, site, deps } = setup();

@@ -67,3 +67,17 @@ it('режим оформления: нет или испорчен, значи�
     applyPreferenceMigrations(store);
     expect(store.values.effectsMode).toBe('off');
 });
+it('вид клиента: новая установка получает Default, прежний профиль Deluxe, выбранный не меняется', () => {
+    const fresh = memoryStore({});
+    applyPreferenceMigrations(fresh);
+    expect(fresh.values).toMatchObject({ uiMode: 'default', uiScene: 'vinyl' });
+    // Второй запуск уже с отметкой раскладки: Default остаётся Default
+    applyPreferenceMigrations(fresh);
+    expect(fresh.values.uiMode).toBe('default');
+    const old = memoryStore({ homeLayoutApplied: true, uiScene: 'broken' });
+    applyPreferenceMigrations(old);
+    expect(old.values).toMatchObject({ uiMode: 'custom', uiScene: 'vinyl' });
+    const chosen = memoryStore({ homeLayoutApplied: true, uiMode: 'default', uiScene: 'glass' });
+    applyPreferenceMigrations(chosen);
+    expect(chosen.values).toMatchObject({ uiMode: 'default', uiScene: 'glass' });
+});

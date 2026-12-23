@@ -30,6 +30,7 @@ function run(request: LibraryRequest): unknown {
         case 'resolve': return index.resolve(...request.args);
         case 'tastePlays': return index.tastePlays(...request.args);
         case 'trackLove': return index.trackLove(...request.args);
+        case 'trackPlays': return index.trackPlays(...request.args);
         case 'profile': return taste.profile(...request.args);
         case 'view': return taste.view(...request.args);
         case 'setRemoved': return taste.setRemoved(...request.args);

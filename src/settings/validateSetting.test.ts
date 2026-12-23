@@ -21,3 +21,15 @@ it('режим оформления принимает только извест
     for (const value of ['full', 'light', 'off']) expect(validateSettingChange({ key: 'effectsMode', value })).toBe(true);
     for (const value of ['on', '', 1, null]) expect(validateSettingChange({ key: 'effectsMode', value })).toBe(false);
 });
+
+it('вид клиента: только известные вид и сцена, добавки Default булевы', () => {
+    expect(validateSettingChange({ key: 'uiMode', value: 'default' })).toBe(true);
+    expect(validateSettingChange({ key: 'uiMode', value: 'fancy' })).toBe(false);
+    expect(validateSettingChange({ key: 'uiScene', value: 'glass' })).toBe(true);
+    expect(validateSettingChange({ key: 'uiScene', value: true })).toBe(false);
+    expect(validateSettingChange({ key: 'vinylIdle', value: true })).toBe(true);
+    for (const key of ['addonWave', 'addonPlayer', 'addonRows', 'addonHeader', 'addonIsland']) {
+        expect(validateSettingChange({ key, value: true })).toBe(true);
+        expect(validateSettingChange({ key, value: 'true' })).toBe(false);
+    }
+});

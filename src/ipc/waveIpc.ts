@@ -88,7 +88,20 @@ export function registerWaveIpc(ipc: IpcRegistry, deps: WaveIpcDeps): void {
         diagnostics.record('playback.seek-back', { reason, seekBackMs: Math.min(Math.round(value.deltaMs), 86400000) });
     });
     // Отметки волны («Не нравится», скрытые артисты, «Не сейчас», «Больше такого»): ставит страница, снимает и F1
-    for (const channel of ['soundcloud:wave-exclusions:load', 'soundcloud:wave-exclusions:set', 'get-wave-exclusions', 'remove-wave-exclusion', 'soundcloud:wave-taste', 'soundcloud:wave-shelf:load', 'soundcloud:wave-shelf:save', 'soundcloud:wave-library:load', 'soundcloud:wave-library:save', 'soundcloud:wave-library:heard', 'soundcloud:wave-library:recent']) ipc.removeHandler(channel);
+    for (const channel of ['soundcloud:wave-exclusions:load', 'soundcloud:wave-exclusions:set', 'get-wave-exclusions', 'remove-wave-exclusion', 'soundcloud:wave-taste', 'soundcloud:wave-shelf:load', 'soundcloud:wave-shelf:save', 'soundcloud:wave-library:load', 'soundcloud:wave-library:save', 'soundcloud:wave-library:heard', 'soundcloud:wave-library:recent', 'soundcloud:track-plays']) ipc.removeHandler(channel);
+    // Сколько раз играющий трек дослушан: сторона Б пластинки и редкий винил
+    ipc.handle('soundcloud:track-plays', async (event, userId: unknown, id: unknown) => {
+        const none = { count: 0, firstAt: 0 };
+        if (!isTrustedSoundCloudSender(event)) return none;
+        const known = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+        if (!known(userId) || !known(id)) return none;
+        try {
+            return await library.request('trackPlays', userId, id);
+        } catch (error) {
+            console.warn('Прослушивания трека не прочитаны:', error);
+            return none;
+        }
+    });
     ipc.handle('soundcloud:wave-exclusions:load', (event, userId: unknown) =>
         isTrustedSoundCloudSender(event) ? exclusions.load(userId) : null,
     );

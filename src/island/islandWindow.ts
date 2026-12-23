@@ -15,8 +15,6 @@ import { ISLAND_SCALE, PAUSE_HIDE_MS, dropPlace, largeArtwork, placedBounds, rou
 export interface DynamicIslandDeps {
     track(): TrackInfo;
     language(): 'ru' | 'en';
-    /** Новогодняя тема сейчас: в острове идёт снег */
-    winter(): boolean;
     reduceMotion(): boolean;
     command(name: 'toggle' | 'next' | 'previous' | 'like' | 'repeat'): void;
     /** Громкость страницы: число 0..1 ставит, 'mute' переключает звук, без значения просто читает; -1, если не вышло */
@@ -31,23 +29,9 @@ export interface DynamicIslandDeps {
     save(settings: IslandSettings): void;
     /** Строки текста играющего трека с таймкодами (мс) для большой обложки; null, если синхронного текста нет */
     lyrics(track: TrackInfo): Promise<Array<{ at: number; text: string }> | null>;
-    /** Остров просит (true) или больше не просит (false) удары играющего трека для эквалайзера */
-    beats(on: boolean): void;
     /** Окно без прозрачности, обрезанное по плашке: режим совместимости NVIDIA */
     shaped: boolean;
 }
-
-type MenuEntry = { id: string; label: string; icon?: string; danger?: boolean; checked?: boolean; disabled?: boolean } | { separator: true } | { slider: 'volume'; label: string; value?: number };
-/** Размеры меню в px окна: должны совпадать с islandMenu.css */
-const MENU_WIDTH = 272;
-const MENU_ROW = 36;
-const MENU_SEPARATOR = 13;
-/** Строка громкости в меню: значок, ползунок и проценты */
-const MENU_SLIDER = 44;
-const MENU_INSET = 6;
-const MENU_RADIUS = 14;
-/** Поле под тень вокруг меню, пока окно прозрачное */
-const MENU_PAD = 14;
 
 /** Как часто смотреть, нет ли впереди полноэкранного окна */
 const FULLSCREEN_POLL_MS = 1500;
@@ -80,7 +64,6 @@ export class DynamicIsland {
     /** Текст для большой обложки: трек, для которого он найден, и строки; шлётся странице один раз на трек */
     private lyricsKey = '';
     private lyricLines: Array<{ at: number; text: string }> = [];
-    private beatsOn = false;
     private readonly onDisplays = (): void => this.place();
     private readonly onMainMoved = (): void => {
         if (this.settings.display === 'app') this.place();
@@ -93,9 +76,6 @@ export class DynamicIsland {
         this.appFocused = false;
         this.refresh();
     };
-    private menuWindow: BrowserWindow | null = null;
-    private menuOpenedAt = 0;
-    private menuClosedAt = 0;
     /** Плашка внутри окна (DIP): для «сквозного» режима и проверки курсора */
     private shapeRect: { x: number; y: number; width: number; height: number } | null = null;
     /** Нажатие на плашке: main сам следит за кнопкой мыши и начинает или кончает перетаскивание */
@@ -160,7 +140,7 @@ export class DynamicIsland {
                 if (this.ghost) {
                     clearInterval(this.ghost);
                     this.ghost = null;
-                    this.window!.setOpacity(1);
+                    this.window!.setOpacity(this.solid);
                 }
                 this.window!.setIgnoreMouseEvents(false);
                 // Курсор пришёл на плашку: она должна быть самой верхней, иначе клик достаётся окну «поверх всех»,
@@ -179,10 +159,21 @@ export class DynamicIsland {
                     this.deps.command(act);
                     return;
                 case 'open': this.deps.open(); return;
-                case 'menu': this.menu(); return;
                 case 'hide': this.hideUntilNext(); return;
-                case 'lyrics': this.cycleLyrics(); return;
+                case 'lyrics': this.toggleLyrics(); return;
                 case 'cover': this.toggleCover(); return;
+                case 'move': this.moveByCursor(); return;
+                case 'settings': this.deps.open('island'); return;
+                case 'copy': {
+                    const url = this.deps.track().url;
+                    if (url) clipboard.writeText(url);
+                    return;
+                }
+                case 'off':
+                    this.settings = { ...this.settings, enabled: false };
+                    this.deps.save(this.settings);
+                    this.refresh();
+                    return;
                 case 'ready':
                     this.ready = true;
                     this.push();
@@ -203,11 +194,10 @@ export class DynamicIsland {
     private state(): object {
         const track = this.deps.track();
         return {
-            track: { title: track.title, author: track.author, artwork: track.artwork, artworkLarge: track.artwork ? largeArtwork(track.artwork) : '', isPlaying: track.isPlaying, isLiked: track.isLiked, isRepeat: track.isRepeat === true, elapsed: track.elapsed, duration: track.duration },
+            track: { title: track.title, author: track.author, artwork: track.artwork, artworkLarge: track.artwork ? largeArtwork(track.artwork) : '', isPlaying: track.isPlaying, isLiked: track.isLiked, isRepeat: track.isRepeat === true, hasLink: !!track.url, nextTitle: track.nextTitle ?? '', elapsed: track.elapsed, duration: track.duration },
             settings: { position: this.settings.position, look: this.settings.look, color: this.settings.color, color2: this.settings.color2, opacity: this.settings.opacity, expandOnHover: this.settings.expandOnHover, showTitle: this.settings.showTitle, showLyrics: this.settings.showLyrics, lyricsStyle: this.settings.lyricsStyle, layout: this.settings.layout },
             lyrics: this.settings.layout === 'cover' && this.settings.showLyrics ? this.lyricLines : [],
             shaped: this.deps.shaped,
-            winter: this.deps.winter(),
             reduceMotion: this.deps.reduceMotion(),
             language: this.deps.language(),
         };
@@ -235,6 +225,7 @@ export class DynamicIsland {
         // Размер окна зависит и от вида: с большой обложкой раскрытая плашка выше
         this.settings = settings;
         if (resized && this.window && !this.window.isDestroyed()) this.window.webContents.setZoomFactor(ISLAND_SCALE[settings.size]);
+        if (this.deps.shaped && !this.ghost && this.window && !this.window.isDestroyed()) this.window.setOpacity(this.solid);
         this.place();
         this.refresh();
         this.ensureLyrics();
@@ -259,11 +250,9 @@ export class DynamicIsland {
 
     /** Тема, язык или меньше анимаций поменялись */
     public push(): void {
-        this.syncBeats();
         if (this.ready) this.send('island:state', this.state());
     }
 
-    /** Кнопка на плашке перебирает по кругу: поверх обложки → строкой под названием → выключен → поверх обложки */
     private toggleCover(): void {
         this.settings = { ...this.settings, layout: this.settings.layout === 'cover' ? 'classic' : 'cover' };
         this.deps.save(this.settings);
@@ -272,16 +261,12 @@ export class DynamicIsland {
         this.push();
     }
 
-    private cycleLyrics(): void {
-        const { showLyrics, lyricsStyle } = this.settings;
-        if (!showLyrics) this.setLyrics({ showLyrics: true, lyricsStyle: 'over' });
-        else if (lyricsStyle === 'over') this.setLyrics({ lyricsStyle: 'line' });
-        else this.setLyrics({ showLyrics: false });
-    }
-
-    /** Текст песни вкл/выкл: меню и F1 */
+    /** Текст виден только с большой обложкой: из обычного вида включается вместе с ней */
     private toggleLyrics(): void {
-        this.setLyrics({ showLyrics: !this.settings.showLyrics });
+        const big = this.settings.layout === 'cover';
+        const show = !big || !this.settings.showLyrics;
+        this.setLyrics({ showLyrics: show });
+        if (!big) this.toggleCover();
     }
 
     private setLyrics(change: Partial<Pick<IslandSettings, 'showLyrics' | 'lyricsStyle'>>): void {
@@ -306,28 +291,6 @@ export class DynamicIsland {
             this.lyricLines = lines ?? [];
             this.push();
         }).catch(() => undefined);
-    }
-
-    /** Нужны ли странице удары: плашка видна, трек играет и движение не отключено (в режиме shaped анимации нет) */
-    private wantsBeats(): boolean {
-        return !this.disposed && !!this.window && !this.window.isDestroyed() && this.window.isVisible() && this.deps.track().isPlaying === true && !this.deps.reduceMotion() && !this.deps.shaped;
-    }
-
-    private syncBeats(): void {
-        const on = this.wantsBeats();
-        if (on === this.beatsOn) return;
-        this.beatsOn = on;
-        this.deps.beats(on);
-    }
-
-    /** Страница сайта перезагрузилась и забыла флаг */
-    public resyncBeats(): void {
-        this.deps.beats(this.beatsOn);
-    }
-
-    /** Удар из страницы (сила 0..1): дальше только в окно острова, пока оно просит */
-    public beat(strength: number): void {
-        if (this.beatsOn && this.ready) this.send('island:beat', strength);
     }
 
     private send(channel: string, ...args: unknown[]): void {
@@ -358,7 +321,6 @@ export class DynamicIsland {
         const show = wanted && !(this.settings.hideFullscreen && this.fullscreen);
         if (!show) {
             if (this.window && !this.window.isDestroyed() && this.window.isVisible()) this.window.hide();
-            this.syncBeats();
             return;
         }
         if (!this.window || this.window.isDestroyed()) {
@@ -374,14 +336,11 @@ export class DynamicIsland {
             this.window.showInactive();
             this.raise();
         }
-        this.syncBeats();
     }
 
     /** Выше панели задач и обычных окон «поверх всех»: Windows иногда сбрасывает это, поэтому и на каждой проверке */
     private raise(): void {
         if (!this.window || this.window.isDestroyed() || !this.window.isVisible()) return;
-        // Пока открыто меню, остров не лезет поверх него: иначе он закрывал угол меню и первые пункты
-        if (this.menuWindow && !this.menuWindow.isDestroyed()) return;
         this.window.setAlwaysOnTop(true, 'screen-saver');
         this.window.moveTop();
     }
@@ -510,7 +469,7 @@ export class DynamicIsland {
         clearInterval(this.ghost);
         this.ghost = null;
         if (!this.window || this.window.isDestroyed()) return;
-        this.window.setOpacity(1);
+        this.window.setOpacity(this.solid);
         if (wake || this.deps.shaped) this.window.setIgnoreMouseEvents(false);
         else this.window.setIgnoreMouseEvents(true, { forward: true });
         this.pageHovered = wake;
@@ -626,7 +585,7 @@ export class DynamicIsland {
                 else if (released) return finish();
                 const cursor = screen.getCursorScreenPoint();
                 // Плашка свёрнута, пока едет; до её первого замера — середина свёрнутой у верха окна
-                const plate = this.shapeRect ?? { x: from.width / 2 - 150, y: 0, width: 300, height: 48 };
+                const plate = this.shapeRect ?? { x: from.width / 2 - 80, y: 0, width: 160, height: 38 };
                 window.setBounds({ x: Math.round(cursor.x - plate.x - plate.width / 2), y: Math.round(cursor.y - plate.y - plate.height / 2), width: from.width, height: from.height });
             }, DRAG_STEP_MS) };
             const finish = (): void => {
@@ -644,6 +603,11 @@ export class DynamicIsland {
         this.settings = { ...this.settings, place: null };
         this.deps.save(this.settings);
         this.place();
+    }
+
+    // Непрозрачное окно режима совместимости просвечивает только целиком, вместе с текстом. В прозрачном это делает страница
+    private get solid(): number {
+        return this.deps.shaped ? this.settings.opacity : 1;
     }
 
     private create(): BrowserWindow {
@@ -671,6 +635,7 @@ export class DynamicIsland {
         // Обрезанное окно до первого размера плашки — одна точка: иначе на миг мелькнул бы чёрный прямоугольник
         if (shaped) window.setShape([{ x: 0, y: 0, width: 1, height: 1 }]);
         else window.setIgnoreMouseEvents(true, { forward: true });
+        if (shaped) window.setOpacity(this.solid);
         window.setVisibleOnAllWorkspaces(true);
         trustLocalFile(window.webContents, join(__dirname, 'island.html'));
         window.webContents.on('did-finish-load', () => window.webContents.setZoomFactor(ISLAND_SCALE[this.settings.size]));
@@ -695,157 +660,6 @@ export class DynamicIsland {
         this.refresh();
     }
 
-    private menuItems(): MenuEntry[] {
-        const en = this.deps.language() === 'en';
-        const track = this.deps.track();
-        const playing = track.isPlaying === true;
-        // Порядок как на плашке: управление треком, затем сам трек и плашка, затем настройки, в конце выключение
-        return [
-            { id: 'toggle', icon: playing ? 'pause' : 'play', label: playing ? (en ? 'Pause' : 'Пауза') : (en ? 'Play' : 'Играть') },
-            { id: 'previous', label: en ? 'Previous track' : 'Предыдущий трек' },
-            { id: 'next', label: en ? 'Next track' : 'Следующий трек' },
-            { id: 'like', icon: track.isLiked ? 'liked' : 'like', label: track.isLiked ? (en ? 'Remove like' : 'Убрать лайк') : (en ? 'Like' : 'Нравится') },
-            // Повтор и громкость ушли с плашки (на ней пять кнопок, как у острова iPhone): теперь они здесь
-            { id: 'repeat', label: en ? 'Repeat track' : 'Повтор трека', checked: track.isRepeat === true },
-            { separator: true },
-            { slider: 'volume', label: en ? 'Volume' : 'Громкость' },
-            { separator: true },
-            { id: 'open', label: en ? 'Open SoundCloud 2' : 'Открыть SoundCloud 2' },
-            { id: 'copy', label: en ? 'Copy track link' : 'Копировать ссылку', disabled: !track.url },
-            { id: 'hide', label: en ? 'Hide until next track' : 'Скрыть до следующего трека' },
-            // Перетаскивание мышью Windows иногда не начинает (нажатие на окно без фокуса съедается): тут оно работает всегда
-            { id: 'move', label: en ? 'Move island' : 'Переместить остров' },
-            ...(this.settings.place ? [{ id: 'reset', label: en ? 'Move back to default spot' : 'Вернуть на место' }] : []),
-            { separator: true },
-            { id: 'cover', label: en ? 'Big cover' : 'Большая обложка', checked: this.settings.layout === 'cover' },
-            // Текст виден только с большой обложкой: в обычном виде пункт ничего бы не менял
-            ...(this.settings.layout === 'cover' ? [
-                { id: 'lyrics', label: en ? 'Lyrics' : 'Текст песни', checked: this.settings.showLyrics },
-                ...(this.settings.showLyrics ? [{ id: 'lyrics-over', label: en ? 'Lyrics over the cover' : 'Текст поверх обложки', checked: this.settings.lyricsStyle === 'over' }] : []),
-            ] : []),
-            { id: 'fullscreen', label: en ? 'Hide in games' : 'Прятать в играх', checked: this.settings.hideFullscreen },
-            { id: 'settings', label: en ? 'Island settings…' : 'Настроить остров…' },
-            { separator: true },
-            { id: 'off', label: en ? 'Turn off island' : 'Выключить остров', danger: true },
-        ];
-    }
-
-    private runMenu(id: string): void {
-        switch (id) {
-            case 'toggle': case 'next': case 'previous': case 'like': case 'repeat': this.deps.command(id); return;
-            case 'open': this.deps.open(); return;
-            case 'hide': this.hideUntilNext(); return;
-            case 'lyrics': this.toggleLyrics(); return;
-            case 'lyrics-over': this.setLyrics({ lyricsStyle: this.settings.lyricsStyle === 'over' ? 'line' : 'over' }); return;
-            case 'reset': this.resetPlace(); return;
-            case 'move': this.moveByCursor(); return;
-            case 'copy': {
-                const url = this.deps.track().url;
-                if (url) clipboard.writeText(url);
-                return;
-            }
-            case 'cover':
-                this.toggleCover();
-                return;
-            case 'fullscreen':
-                this.settings = { ...this.settings, hideFullscreen: !this.settings.hideFullscreen };
-                this.deps.save(this.settings);
-                this.refresh();
-                return;
-            case 'settings': this.deps.open('island'); return;
-            case 'off':
-                this.settings = { ...this.settings, enabled: false };
-                this.deps.save(this.settings);
-                this.refresh();
-                return;
-        }
-    }
-
-    private closeMenu(): void {
-        const menu = this.menuWindow;
-        this.menuWindow = null;
-        if (menu && !menu.isDestroyed()) this.menuClosedAt = Date.now();
-        // Уничтожать окно прямо в его же событии (blur) или в ответе на его IPC нельзя: Electron от этого падал вместе
-        // с клиентом (правый клик по «⋯» открывал второе меню, пока первое закрывалось). Сначала спрятать, закрыть следующим тиком
-        if (menu && !menu.isDestroyed()) {
-            menu.hide();
-            setTimeout(() => {
-                if (!menu.isDestroyed()) menu.close();
-            }, 0);
-        }
-        // Окно меню забирало верх: после него остров вставал под окна
-        setTimeout(() => this.raise(), 50);
-    }
-
-    /** Своё тёмное меню вместо системного (оно стеклянное и не в тон): отдельное окно у курсора, закрывается по потере фокуса */
-    private menu(): void {
-        if (!this.window || this.window.isDestroyed()) return;
-        // Правый клик и клик по «⋯» почти одновременно: второе меню поверх первого не открываем
-        if (Date.now() - this.menuOpenedAt < 350) return;
-        // Второй клик по «⋯» закрывает меню. Плашка не берёт фокус, поэтому меню само не закрывается, пока жмут по ней.
-        // Если же оно только что закрылось по потере фокуса (тем же кликом), второй раз не открываем
-        if (this.menuWindow && !this.menuWindow.isDestroyed()) return this.closeMenu();
-        if (Date.now() - this.menuClosedAt < 250) return;
-        this.menuOpenedAt = Date.now();
-        const items = this.menuItems();
-        const shaped = this.deps.shaped;
-        const pad = shaped ? 0 : MENU_PAD;
-        const width = MENU_WIDTH;
-        const height = items.reduce((total, item) => total + ('separator' in item ? MENU_SEPARATOR : 'slider' in item ? MENU_SLIDER : MENU_ROW), MENU_INSET * 2);
-        const cursor = screen.getCursorScreenPoint();
-        const area = screen.getDisplayNearestPoint(cursor).workArea;
-        // Меню встаёт под плашкой, правым краем у курсора («⋯» справа), и не заходит на неё: раньше оно открывалось
-        // прямо у курсора, и плашка ложилась поверх его угла. Под плашкой нет места — над ней
-        const bounds = this.window.getBounds();
-        const plate = this.shapeRect ? { top: bounds.y + this.shapeRect.y, bottom: bounds.y + this.shapeRect.y + this.shapeRect.height } : null;
-        const gap = 8;
-        const x = Math.round(Math.max(area.x, Math.min(cursor.x - width + 24, area.x + area.width - width)));
-        let y = plate ? plate.bottom + gap : cursor.y + gap;
-        if (y + height > area.y + area.height) y = (plate ? plate.top : cursor.y) - gap - height;
-        y = Math.round(Math.max(area.y, y));
-        const menu = new BrowserWindow({
-            x: x - pad, y: y - pad, width: width + pad * 2, height: height + pad * 2,
-            frame: false, transparent: !shaped, backgroundColor: shaped ? '#1c1c1e' : '#00000000', hasShadow: false, thickFrame: false,
-            resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false,
-            webPreferences: { preload: join(__dirname, 'islandMenuPreload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
-        });
-        this.menuWindow = menu;
-        menu.setAlwaysOnTop(true, 'screen-saver');
-        if (shaped) menu.setShape(roundedShape({ x: 0, y: 0, width, height }, MENU_RADIUS));
-        menu.webContents.setZoomFactor(1);
-        ipcMain.removeHandler('island-menu:items');
-        ipcMain.removeHandler('island-menu:volume');
-        ipcMain.removeAllListeners('island-menu:pick');
-        // Громкость читается со страницы при открытии меню; не вышло (-1) — строка видна, но неактивна
-        ipcMain.handle('island-menu:items', async (event) => {
-            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return null;
-            const level = await this.deps.volume().catch(() => -1);
-            return { items: items.map((item) => ('slider' in item ? { ...item, value: level } : item)), shaped };
-        });
-        // Ползунок громкости в меню: число 0..1 ставит, 'mute' переключает звук; меню при этом не закрывается
-        ipcMain.handle('island-menu:volume', (event, value: unknown) => {
-            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return -1;
-            const next = value === 'mute' ? 'mute' : typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : undefined;
-            return this.deps.volume(next);
-        });
-        ipcMain.on('island-menu:pick', (event, id: unknown) => {
-            if (!this.menuWindow || event.sender !== this.menuWindow.webContents) return;
-            this.closeMenu();
-            if (typeof id === 'string') this.runMenu(id);
-        });
-        menu.once('ready-to-show', () => {
-            if (!menu.isDestroyed()) menu.show();
-        });
-        menu.on('blur', () => {
-            if (this.menuWindow === menu) this.closeMenu();
-        });
-        menu.on('closed', () => {
-            if (this.menuWindow === menu) this.menuWindow = null;
-        });
-        trustLocalFile(menu.webContents, join(__dirname, 'islandMenu.html'));
-        void menu.loadFile(join(__dirname, 'islandMenu.html')).catch((error: unknown) => console.error('Меню острова не открылось:', error));
-    }
-
     public dispose(): void {
         this.disposed = true;
         if (this.drag) clearInterval(this.drag.timer);
@@ -857,13 +671,7 @@ export class DynamicIsland {
         this.stopPress();
         if (this.ghost) clearInterval(this.ghost);
         this.ghost = null;
-        this.closeMenu();
-        ipcMain.removeHandler('island-menu:items');
-        ipcMain.removeHandler('island-menu:volume');
-        ipcMain.removeAllListeners('island-menu:pick');
         if (this.pauseTimer) clearTimeout(this.pauseTimer);
-        if (this.beatsOn) this.deps.beats(false);
-        this.beatsOn = false;
         screen.off('display-metrics-changed', this.onDisplays);
         screen.off('display-added', this.onDisplays);
         screen.off('display-removed', this.onDisplays);

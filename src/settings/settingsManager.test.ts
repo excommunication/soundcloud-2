@@ -90,7 +90,7 @@ it('открыть раздел: с нуля открывает, на друго
     expect(manager.getView()).not.toBeNull();
     expect(manager.currentSection()).toBe('proxy');
     manager.open('нет такого');
-    expect(manager.currentSection()).toBe('general');
+    expect(manager.currentSection()).toBe('look');
     manager.toggle();
     expect(manager.getView()).toBeNull();
     expect(manager.currentSection()).toBe('');

@@ -15,6 +15,13 @@
 * {
     box-sizing: border-box;
 }
+html:has(body[data-black]),
+body[data-black] {
+    --side: #000;
+    --bg: #000;
+    --item-txt: #ccc;
+    --mut: #999;
+}
 html,
 body {
     height: 100%;
@@ -23,7 +30,7 @@ body {
     overflow: hidden;
 }
 body {
-    font: 500 13px/1.2 'Segoe UI', Inter, system-ui, -apple-system, Roboto, sans-serif;
+    font: 500 13px/1.2 var(--sc2-font);
     color: var(--txt);
     user-select: none;
     -webkit-font-smoothing: antialiased;

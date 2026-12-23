@@ -15,16 +15,15 @@ import type { Box } from '../services/windowBounds';
 import { isSettingsSection } from '../sidebar/sidebarModel';
 
 type PageBox = Box & { x: number; y: number };
+import { addonDefaults, UI_SCENE_DEFAULT } from '../services/uiMode';
 
 const defaults: Record<string, string | number | boolean> = {
     minimizeToTray: false,
-    navigationControlsEnabled: false,
     sidebarCollapsed: false,
     trackParserEnabled: true,
     hidePromotions: true,
     hideEventsNearYou: true,
     hideArtistUpsells: true,
-    hideHeaderExtras: true,
     fullShuffle: true,
     quietEdges: true,
     crossfade: true,
@@ -52,12 +51,16 @@ const defaults: Record<string, string | number | boolean> = {
     displayGithubLink: true,
     displayButtons: false,
     statusDisplayType: 1,
-    richPresencePreviewEnabled: false,
     discordIncognito: false,
     discordHiddenArtists: '',
     discordHiddenGenres: '',
     ...TEMPLATE_DEFAULTS,
     autoUpdateEnabled: true,
+    // Вид клиента: настоящее значение всегда в хранилище, его пишет перенос настроек
+    uiMode: 'default',
+    uiScene: UI_SCENE_DEFAULT,
+    vinylIdle: true,
+    ...addonDefaults,
 };
 
 export class SettingsManager {
@@ -74,9 +77,8 @@ export class SettingsManager {
         if (!this.owns(event)) return;
         const view = this.view!;
         if (webContentsGone(view)) return;
-        view.webContents.send('update-translations');
         // Страница могла перезагрузиться (восстановление копии): раздел берётся тот, что на экране
-        if (this.shown && this.shown !== 'general') view.webContents.send('settings-section', this.shown);
+        if (this.shown && this.shown !== 'look') view.webContents.send('settings-section', this.shown);
         view.setVisible(true);
         view.webContents.focus();
         void view.webContents.executeJavaScript("requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('visible')))").catch((error: unknown) => {
@@ -127,16 +129,16 @@ export class SettingsManager {
             this.view !== null && event.sender === this.view.webContents && event.senderFrame === event.sender.mainFrame
         );
     }
-    /** Раздел на экране: «general» по умолчанию; пусто, если настройки закрыты */
+    /** Раздел на экране: «look» по умолчанию; пусто, если настройки закрыты */
     public currentSection(): string {
-        return this.view ? this.shown || 'general' : '';
+        return this.view ? this.shown || 'look' : '';
     }
     /** Открыть на разделе или перейти на него; уже открытый раздел остаётся как есть, настройки не закрываются */
-    public open(section = 'general'): void {
-        const target = isSettingsSection(section) ? section : 'general';
+    public open(section = 'look'): void {
+        const target = isSettingsSection(section) ? section : 'look';
         if (this.disposed) return;
         if (this.view) {
-            if (target === (this.shown || 'general')) return;
+            if (target === (this.shown || 'look')) return;
             this.shown = target;
             if (!webContentsGone(this.view)) this.view.webContents.send('settings-section', target);
             this.onChange?.();
@@ -159,7 +161,7 @@ export class SettingsManager {
             this.teardownView();
             return;
         }
-        this.shown = isSettingsSection(section) ? section : 'general';
+        this.shown = isSettingsSection(section) ? section : 'look';
         this.beforeOpen();
         this.view = new WebContentsView({
             webPreferences: {

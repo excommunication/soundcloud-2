@@ -1,4 +1,4 @@
-// Остров: рисует то, что прислал main, раскрывается при наведении и на смене трека, ловит мышь только над плашкой
+// Остров: рисует то, что прислал main, раскрывается при наведении, ловит мышь только над плашкой
 (() => {
     const root = document.documentElement;
     const island = document.getElementById('island');
@@ -7,15 +7,16 @@
     const api = window.islandAPI || demoApi();
 
     const TEXT = {
-        ru: { open: 'Открыть SoundCloud 2', like: 'Лайк', play: 'Играть', pause: 'Пауза', previous: 'Предыдущий', next: 'Следующий', more: 'Ещё', hide: 'Скрыть до следующего трека', hideShort: 'Скрыть', seek: 'Перемотка', volume: 'Громкость' },
-        en: { open: 'Open SoundCloud 2', like: 'Like', play: 'Play', pause: 'Pause', previous: 'Previous', next: 'Next', more: 'More', hide: 'Hide until next track', hideShort: 'Hide', seek: 'Seek', volume: 'Volume' },
+        ru: { open: 'Открыть SoundCloud 2', like: 'Лайк', play: 'Играть', pause: 'Пауза', previous: 'Предыдущий', next: 'Следующий', more: 'Ещё', seek: 'Перемотка', volume: 'Громкость', back: 'Назад к плееру', sure: 'Точно?', upNext: 'Дальше', copied: 'Готово',
+            tray: { repeat: ['Повтор', 'Повторять этот трек'], copy: ['Ссылка', 'Скопировать ссылку на трек'], cover: ['Обложка', 'Большая обложка'], lyrics: ['Текст', 'Текст песни на большой обложке'], hide: ['Скрыть', 'Скрыть до следующего трека'], move: ['Двигать', 'Плашка поедет за мышью, клик поставит её на место'], settings: ['Настроить', 'Настройки острова'], off: ['Выключить', 'Убрать остров совсем'] } },
+        en: { open: 'Open SoundCloud 2', like: 'Like', play: 'Play', pause: 'Pause', previous: 'Previous', next: 'Next', more: 'More', seek: 'Seek', volume: 'Volume', back: 'Back to the player', sure: 'Sure?', upNext: 'Next', copied: 'Copied',
+            tray: { repeat: ['Repeat', 'Repeat this track'], copy: ['Link', 'Copy the track link'], cover: ['Cover', 'Big cover'], lyrics: ['Lyrics', 'Lyrics on the big cover'], hide: ['Hide', 'Hide until the next track'], move: ['Move', 'The pill follows the mouse, a click drops it'], settings: ['Settings', 'Island settings'], off: ['Turn off', 'Remove the island'] } },
     };
     let state = null;
     let text = TEXT.ru;
     let hovered = false;
     let expandTimer = 0;
     let collapseTimer = 0;
-    let announceUntil = 0;
     let pinned = false;
     let position = { elapsed: 0, duration: 0, at: 0 };
     let ticker = 0;
@@ -57,7 +58,7 @@
         probe.src = large;
     }
 
-    // Цвет полосок из обложки: средний насыщенный цвет, слишком тёмный подсвечивается. Без CORS остаётся оранжевый
+    // Цвет кольца и лайка из обложки: средний насыщенный цвет, слишком тёмный подсвечивается. Без CORS остаётся оранжевый
     let accentFor = '';
     function pickAccent(url) {
         if (!url || url === accentFor) return;
@@ -187,9 +188,24 @@
         reportShape();
     });
 
+    // Свёрнутая плашка обнимает название: диск, текст и поля. Без названия остаётся один диск
+    let announcing = 0;
+    function fitCompact() {
+        const wide = (id, most) => Math.min(most, $(id).scrollWidth);
+        const shown = root.classList.contains('titled') || announcing;
+        const title = shown && $('title-sm').textContent ? 9 + wide('title-sm', 190) : 0;
+        const label = shown && $('next-sm').textContent ? 7 + $('next-sm').scrollWidth : 0;
+        const author = announcing && $('author-sm').textContent ? 7 + wide('author-sm', 120) : 0;
+        root.style.setProperty('--cw', 38 + (title ? title + label + author + 13 : 0) + 'px');
+        reportShape();
+    }
+    void document.fonts?.ready.then(fitCompact);
+
     function setExpanded(on) {
         if (on && dragging) return;
         island.dataset.state = on ? 'expanded' : 'compact';
+        // Плитки гаснут вместе с плашкой: следующий раз она откроется плеером
+        if (!on) setTray(false);
         reportShape();
         renderProgress();
         settleProgress();
@@ -198,11 +214,71 @@
         renderProgress();
         syncTicker();
     }
+    // «⋯» и правый клик: та же плашка показывает восемь действий вместо плеера. Ушёл курсор, и она свернулась вместе с ними
+    const tray = $('tray');
+    let trayNote = 0;
+    let noted = false;
+    function trayOpen() {
+        return island.classList.contains('tray');
+    }
+    function setTray(on) {
+        if (on && dragging) return;
+        if (on && !expanded()) {
+            pinned = true;
+            setExpanded(true);
+        }
+        if (on === trayOpen()) return;
+        island.classList.toggle('tray', on);
+        tray.setAttribute('aria-hidden', String(!on));
+        island.querySelector('.expanded').setAttribute('aria-hidden', String(on || !expanded()));
+        $('more').setAttribute('aria-expanded', String(on));
+        clearTimeout(trayNote);
+        noted = false;
+        renderTray();
+        reportShape();
+    }
+    function renderTray() {
+        const track = state?.track || {};
+        const settings = state?.settings || {};
+        const big = settings.layout === 'cover';
+        const on = { repeat: track.isRepeat === true, cover: big, lyrics: big && settings.showLyrics !== false };
+        for (const tile of tray.querySelectorAll('.tile')) {
+            const [label, hint] = text.tray[tile.dataset.tray];
+            tile.lastElementChild.textContent = label;
+            tile.title = hint;
+            tile.classList.remove('sure');
+            if (tile.dataset.tray in on) tile.setAttribute('aria-checked', String(on[tile.dataset.tray]));
+            if (tile.dataset.tray === 'copy') tile.disabled = track.hasLink === false;
+        }
+        $('art-lg').setAttribute('aria-label', trayOpen() ? text.back : text.open);
+    }
+    // Подпись плитки на время меняется: «Готово» после ссылки, «Точно?» перед выключением
+    function noteTile(tile, label, sure) {
+        clearTimeout(trayNote);
+        renderTray();
+        tile.lastElementChild.textContent = label;
+        tile.classList.toggle('sure', sure);
+        noted = true;
+        trayNote = setTimeout(() => {
+            noted = false;
+            renderTray();
+        }, sure ? 2400 : 1100);
+    }
+    function pickTile(tile) {
+        const id = tile.dataset.tray;
+        if (id === 'off' && !tile.classList.contains('sure')) return noteTile(tile, text.sure, true);
+        api.act(id);
+        if (id === 'copy') return noteTile(tile, text.copied, false);
+        if (id === 'repeat') return tile.setAttribute('aria-checked', String(tile.getAttribute('aria-checked') !== 'true'));
+        // Обложка и текст меняют саму плашку: она возвращается показать, что вышло
+        setTray(false);
+    }
+
     function expanded() {
         return island.dataset.state === 'expanded';
     }
     function shouldStayOpen() {
-        return hovered || pinned || Date.now() < announceUntil;
+        return hovered || pinned;
     }
     function scheduleCollapse(delay) {
         clearTimeout(collapseTimer);
@@ -232,14 +308,14 @@
         if (look === 'color') light = luminance(first) > 0.6;
         if (look === 'gradient') light = (luminance(first) + luminance(second)) / 2 > 0.6;
         root.dataset.tone = light ? 'light' : 'dark';
-        // Непрозрачность только в прозрачном окне: в режиме совместимости (shaped) фон за плашкой чёрный и сквозь неё не виден
+        // В режиме совместимости (shaped) фон за плашкой чёрный: там прозрачным делается всё окно, в islandWindow.ts
         // «Большая обложка» прозрачна так же, как маленькая плашка
         const alpha = shaped || !(settings.opacity >= 0.3 && settings.opacity <= 1) ? 1 : settings.opacity;
         if (look === 'white') root.style.setProperty('--island-bg', withAlpha('#f5f5f7', alpha));
         else if (look === 'black') root.style.setProperty('--island-bg', withAlpha('#000000', alpha));
         else if (look === 'color') root.style.setProperty('--island-bg', withAlpha(first, alpha));
         else if (look === 'gradient') root.style.setProperty('--island-bg', 'linear-gradient(135deg,' + withAlpha(first, alpha) + ',' + withAlpha(second, alpha) + ')');
-        else root.style.removeProperty('--island-bg');
+        else root.style.setProperty('--island-bg', withAlpha('#101013', 0.8 * alpha));
     }
 
     function render() {
@@ -254,7 +330,6 @@
         root.classList.toggle('titled', settings.showTitle !== false);
         root.classList.toggle('playing', track.isPlaying === true);
         root.classList.toggle('reduce-motion', state.reduceMotion === true);
-        root.classList.toggle('winter', state.winter === true);
         root.classList.toggle('shaped', state.shaped === true);
         const art = artUrl(track.artwork);
         const key = (track.title || '') + '\n' + (track.author || '');
@@ -267,21 +342,25 @@
         // Большая обложка и фон берут 500x500: у плеера сайта обложка 50x50 и в 116 px была мыльной
         showLarge(artUrl(track.artworkLarge) || art, image, css);
         pickAccent(art);
-        $('title-sm').textContent = track.title || '';
+        // Последние 12 секунд плашка говорит, что будет дальше: на чёрной полоске места для второй строки нет
+        const left = seconds(track.duration) - seconds(track.elapsed);
+        const upNext = !!track.nextTitle && track.isPlaying === true && track.isRepeat !== true && seconds(track.duration) >= 45 && left > 0 && left <= 12;
+        root.classList.toggle('up-next', upNext);
+        $('next-sm').textContent = upNext ? text.upNext : '';
+        $('title-sm').textContent = (upNext ? track.nextTitle : track.title) || '';
         $('author-sm').textContent = track.author || '';
         $('title').textContent = track.title || '';
-        $('author').textContent = track.author || '';
+        $('author').textContent = upNext ? text.upNext + ': ' + track.nextTitle : track.author || '';
         $('like').setAttribute('aria-pressed', String(track.isLiked === true));
         $('like').setAttribute('aria-label', text.like);
         root.dataset.lyrics = settings.lyricsStyle === 'line' ? 'line' : 'over';
-        for (const id of ['play', 'play-sm']) $(id).setAttribute('aria-label', track.isPlaying ? text.pause : text.play);
+        $('play').setAttribute('aria-label', track.isPlaying ? text.pause : text.play);
         $('more').setAttribute('aria-label', text.more);
-        $('hide').setAttribute('aria-label', text.hide);
-        $('hide').title = text.hide;
-        $('hide-label').textContent = text.hideShort;
         $('seek').setAttribute('aria-label', text.seek);
         for (const id of ['vol', 'vol-track']) $(id).setAttribute('aria-label', text.volume);
-        for (const button of document.querySelectorAll('[data-act="open"]')) button.setAttribute('aria-label', text.open);
+        document.querySelector('.meta').setAttribute('aria-label', text.open);
+        // Пока плитка говорит «Готово» или «Точно?», обновление раз в секунду её не перебивает
+        if (!noted) renderTray();
         for (const button of document.querySelectorAll('[data-act="previous"]')) button.setAttribute('aria-label', text.previous);
         for (const button of document.querySelectorAll('[data-act="next"]')) button.setAttribute('aria-label', text.next);
         // Подсказка с полным названием только над названием трека, а не над всей плашкой
@@ -296,8 +375,7 @@
         setLyrics(root.dataset.layout === 'cover' && Array.isArray(state.lyrics) ? state.lyrics : []);
         renderProgress();
         syncTicker();
-        snow(state.winter === true && state.reduceMotion !== true);
-        reportShape();
+        fitCompact();
     }
 
     // Прогресс тикает сам между обновлениями из main, но только пока плашка раскрыта и трек играет
@@ -305,15 +383,11 @@
         const passed = position.playing ? (Date.now() - position.at) / 1000 : 0;
         const elapsed = position.duration ? Math.min(position.duration, position.elapsed + passed) : position.elapsed + passed;
         const ratio = position.duration ? Math.min(1, elapsed / position.duration) : 0;
-        const share = 'scaleX(' + ratio + ')';
         $('seek').style.setProperty('--p', String(ratio));
-        // Линия, кольцо и свечение в свёрнутой плашке считаются всегда, поэтому при раскрытии полоса уже на месте и не «догоняет»
-        $('mini-fill').style.transform = share;
-        $('fill').style.transform = share;
-        // Кольцо вокруг пуска: длина окружности r = 18.5 — 116.24
-        $('ring').style.strokeDashoffset = String(116.24 * (1 - ratio));
-        // Свечение снизу плашки: одна переменная, сдвиг считает CSS (.glow-fill)
-        $('glow').style.setProperty('--gp', ratio.toFixed(4));
+        // Кольцо в свёрнутой плашке считается всегда, поэтому при раскрытии полоса уже на месте и не «догоняет»
+        $('fill').style.transform = 'scaleX(' + ratio + ')';
+        // Кольцо вокруг пластинки: длина окружности r = 15 это 94.25
+        $('ring').style.strokeDashoffset = String(94.25 * (1 - ratio));
         if (!expanded()) return;
         syncLyric(elapsed);
         $('elapsed').textContent = clock(elapsed);
@@ -368,19 +442,6 @@
         if (next && position.playing && expanded()) lyricTimer = setTimeout(renderProgress, Math.max(30, next.at - ms + 10));
     }
 
-    // Удар в треке: короткий толчок полосок поверх их обычной анимации. Анимируется обёртка .bars (WAAPI), а не сами
-    // полоски: их keyframes `bar` остаются нетронутыми и ползут дальше. Нет ударов, ничего не приходит, и полоски просто ползут
-    let kickAt = 0;
-    api.onBeat?.((strength) => {
-        if (state?.reduceMotion === true || state?.shaped === true || state?.track?.isPlaying !== true || document.hidden) return;
-        const now = window.performance.now();
-        if (now - kickAt < 110) return;
-        kickAt = now;
-        const box = island.querySelector(expanded() ? '.bars.big' : '.compact .bars');
-        if (!box || !box.animate) return;
-        box.animate([{ transform: 'scaleY(' + (1 + 0.35 + 0.35 * strength).toFixed(2) + ')', filter: 'brightness(1.5)' }, { transform: 'scaleY(1)', filter: 'brightness(1)' }], { duration: 280, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' });
-    });
-
     // Плавный ход полосы включается только после того, как она встала на место: иначе при раскрытии она ползла бы с нуля
     let liveFrame = 0;
     function settleProgress() {
@@ -399,8 +460,8 @@
         }
     }
 
-    // Смена трека: старая обложка улетает карточкой в сторону, новая влетает с пружиной, текст выезжает снизу,
-    // плашка подпрыгивает и по ней проходит блик цвета обложки. Всё на transform/opacity, без пересчёта вёрстки
+    // Смена трека: старая пластинка уезжает в сторону, новая выкатывается на её место, текст выезжает снизу.
+    // Всё на transform/opacity, без пересчёта вёрстки
     let switchTimer = 0;
     function switchTrack(oldImage, oldLarge, direction) {
         if (state?.reduceMotion === true || state?.shaped === true) return;
@@ -424,21 +485,6 @@
         }
     }
 
-    let snowOn = false;
-    function snow(on) {
-        if (on === snowOn) return;
-        snowOn = on;
-        const box = $('snow');
-        box.textContent = '';
-        if (!on) return;
-        for (let i = 0; i < 14; i++) {
-            const flake = document.createElement('i');
-            const size = 1.6 + Math.random() * 2.2;
-            flake.style.cssText = '--s:' + size.toFixed(1) + 'px;--d:' + (4.5 + Math.random() * 4).toFixed(1) + 's;--delay:-' + (Math.random() * 8).toFixed(1) + 's;--drift:' + Math.round(Math.random() * 24 - 12) + 'px;--o:' + (0.45 + Math.random() * 0.45).toFixed(2) + ';left:' + (Math.random() * 100).toFixed(1) + '%';
-            box.append(flake);
-        }
-    }
-
     // Мышь: окно пропускает её насквозь, пока она не над плашкой; main переключает это по сигналу отсюда
     function inside(event) {
         const rect = island.getBoundingClientRect();
@@ -450,18 +496,9 @@
     // main мог не начать «призрак» (идёт перетаскивание) и тогда не пришлёт ни wake, ни sleep: без сторожа ghosting
     // остался бы true навсегда, и страница перестала бы сообщать main, что курсор над плашкой
     let ghostGuard = 0;
-    // Курсор над кнопками свёрнутой плашки (пуск, следующий): по ним жмут, поэтому плашка тут не «призрак» и не раскрывается
-    // под курсором, иначе кнопка уезжала бы из-под него и клик уходил мимо. Раскрытие — когда курсор ушёл на обложку или название
-    let overMini = false;
     function setHovered(on) {
         if (ghosting) return;
         if (on === hovered) return;
-        if (on && !expanded() && !pinned && overMini) {
-            hovered = true;
-            clearTimeout(collapseTimer);
-            api.hover(true);
-            return;
-        }
         if (on && !expanded() && !pinned) {
             ghosting = true;
             clearTimeout(ghostGuard);
@@ -475,7 +512,7 @@
         api.hover(on);
         clearTimeout(expandTimer);
         if (on) {
-            if (state?.settings?.expandOnHover !== false) expandTimer = setTimeout(() => hovered && !overMini && setExpanded(true), 160);
+            if (state?.settings?.expandOnHover !== false) expandTimer = setTimeout(() => hovered && setExpanded(true), 160);
         } else {
             pinned = false;
             scheduleCollapse(380);
@@ -579,7 +616,7 @@
         if (wake) {
             hovered = true;
             clearTimeout(collapseTimer);
-            if (state?.settings?.expandOnHover !== false && !overMini) setExpanded(true);
+            if (state?.settings?.expandOnHover !== false) setExpanded(true);
         } else {
             hovered = false;
             pinned = false;
@@ -616,14 +653,7 @@
     document.addEventListener('mousemove', (event) => {
         if (dragging) return;
         const on = inside(event);
-        const wasOverMini = overMini;
-        overMini = on && !expanded() && event.target instanceof window.Element && !!event.target.closest('.compact .mini-btn');
         setHovered(on);
-        // Ушёл с кнопок на обложку или название: теперь можно раскрыться
-        if (wasOverMini && !overMini && on && hovered && !ghosting && !expanded() && !pinned && state?.settings?.expandOnHover !== false) {
-            clearTimeout(expandTimer);
-            expandTimer = setTimeout(() => hovered && !overMini && setExpanded(true), 160);
-        }
         // Окно могло остаться сквозным, пока страница считает курсор над плашкой (main потерял сигнал): напомнить, не чаще раза в 300 мс
         if (on && hovered && !ghosting && Date.now() - hoverSyncAt > 300) {
             hoverSyncAt = Date.now();
@@ -654,6 +684,7 @@
         }
         api.hover(true);
         // Обычный click тем же путём: его ловят и кнопки со своими обработчиками (звук), и общий обработчик ниже
+        swallowClick = false;
         event.target.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, view: window, button: 0, clientX: event.clientX, clientY: event.clientY, screenX: event.screenX, screenY: event.screenY }));
         // Если браузер всё же пришлёт свой click за этим отпусканием, второй раз не жать
         lonelyDone = true;
@@ -672,8 +703,15 @@
     });
     function activate(eventTarget) {
         const target = eventTarget instanceof window.Element ? eventTarget.closest('[data-act]') : null;
-        // Пуск и следующий в свёрнутой плашке работают и без раскрытия
-        if (target && (expanded() || target.closest('.compact'))) {
+        if (expanded() && trayOpen()) {
+            const tile = eventTarget instanceof window.Element ? eventTarget.closest('.tile') : null;
+            if (tile) pickTile(tile);
+            // Край пластинки и пустое место возвращают плеер
+            else if (island.contains(eventTarget)) setTray(false);
+            return;
+        }
+        if (expanded() && target?.dataset.act === 'menu') return setTray(true);
+        if (target && expanded()) {
             if (target.dataset.act === 'previous') backAt = Date.now();
             api.act(target.dataset.act);
             return;
@@ -686,21 +724,21 @@
     }
     document.addEventListener('contextmenu', (event) => {
         event.preventDefault();
-        if (island.contains(event.target)) api.act('menu');
+        if (island.contains(event.target)) setTray(!trayOpen());
     });
     // Колесо над раскрытой плашкой: вверх предыдущий, вниз следующий трек (с паузой, чтобы не пролистать очередь)
     let wheelAt = 0;
     island.addEventListener('wheel', (event) => {
-        if (!expanded() || controls.classList.contains('vol-on') || Math.abs(event.deltaY) < 20 || Date.now() - wheelAt < 600) return;
+        if (!expanded() || trayOpen() || line.classList.contains('vol-on') || Math.abs(event.deltaY) < 20 || Date.now() - wheelAt < 600) return;
         wheelAt = Date.now();
         if (event.deltaY < 0) backAt = Date.now();
         api.act(event.deltaY > 0 ? 'next' : 'previous');
     }, { passive: true });
 
-    // Громкость в раскрытой плашке. Наведение на значок выдвигает ползунок на место транспорта и читает уровень со страницы;
-    // ползунок остаётся, пока курсор на ряду кнопок, и прячется через 450 мс после ухода. Тянется мышью и колесом,
-    // клик по значку выключает звук. Пока тянут, значение уходит не чаще раза в 60 мс, последнее — всегда
-    const controls = $('controls');
+    // Громкость в раскрытой плашке. Наведение на значок ставит ползунок на место полосы перемотки и читает уровень со страницы;
+    // кнопки при этом никуда не деваются. Ушёл курсор со значка и ползунка, и полоса перемотки возвращается.
+    // Тянется мышью и колесом, клик по значку выключает звук. Пока тянут, значение уходит не чаще раза в 60 мс, последнее всегда
+    const line = $('line');
     const volButton = $('vol');
     const volPanel = $('vol-panel');
     const volTrack = $('vol-track');
@@ -736,8 +774,8 @@
     }
     function openVolume() {
         clearTimeout(volHide);
-        if (!expanded() || controls.classList.contains('vol-on')) return;
-        controls.classList.add('vol-on');
+        if (!expanded() || line.classList.contains('vol-on')) return;
+        line.classList.add('vol-on');
         volPanel.setAttribute('aria-hidden', 'false');
         void api.volume?.().then(showVolume, () => showVolume(-1));
     }
@@ -745,14 +783,16 @@
         clearTimeout(volHide);
         volHide = setTimeout(() => {
             if (volDrag) return;
-            controls.classList.remove('vol-on');
+            line.classList.remove('vol-on');
             volPanel.setAttribute('aria-hidden', 'true');
         }, delay);
     }
     volButton.addEventListener('mouseenter', openVolume);
     volButton.addEventListener('focus', openVolume);
-    controls.addEventListener('mouseenter', () => controls.classList.contains('vol-on') && clearTimeout(volHide));
-    controls.addEventListener('mouseleave', () => closeVolume(450));
+    for (const node of [volButton, volPanel]) {
+        node.addEventListener('mouseenter', () => clearTimeout(volHide));
+        node.addEventListener('mouseleave', () => closeVolume(350));
+    }
     volButton.addEventListener('click', () => {
         openVolume();
         if (volLevel >= 0) void api.volume?.('mute').then(showVolume);
@@ -778,7 +818,7 @@
         if (!volDrag) return;
         volDrag = false;
         volPanel.classList.remove('dragging');
-        if (!controls.matches(':hover')) closeVolume(450);
+        if (!volPanel.matches(':hover') && !volButton.matches(':hover')) closeVolume(350);
     };
     volTrack.addEventListener('pointerup', stopVolume);
     volTrack.addEventListener('pointercancel', stopVolume);
@@ -786,7 +826,7 @@
     // Колесо над значком или ползунком: шаг 5%, без перелистывания трека
     for (const node of [volButton, volPanel]) {
         node.addEventListener('wheel', (event) => {
-            if (!controls.classList.contains('vol-on')) return;
+            if (!line.classList.contains('vol-on')) return;
             event.preventDefault();
             sendVolume(volLevel + (event.deltaY < 0 ? 0.05 : -0.05));
         }, { passive: false });
@@ -796,7 +836,7 @@
         if (!expanded()) {
             clearTimeout(volHide);
             volDrag = false;
-            controls.classList.remove('vol-on');
+            line.classList.remove('vol-on');
             volPanel.classList.remove('dragging');
         }
     }).observe(island, { attributes: true, attributeFilter: ['data-state'] });
@@ -805,11 +845,16 @@
         state = next;
         render();
     });
-    // Новый трек: плашка раскрывается на пару секунд и сама сворачивается
+    // Новый трек: капсула на пару секунд растягивается и показывает ещё и автора, ничего не раскрывая
     api.onAnnounce(() => {
-        announceUntil = Date.now() + 3200;
-        setExpanded(true);
-        scheduleCollapse(3300);
+        clearTimeout(announcing);
+        announcing = setTimeout(() => {
+            announcing = 0;
+            root.classList.remove('announcing');
+            fitCompact();
+        }, 3200);
+        root.classList.add('announcing');
+        fitCompact();
     });
     void api.state().then((initial) => {
         if (initial) {
@@ -823,7 +868,6 @@
         const demo = {
             track: { title: 'Ночной город', author: 'SoundCloud 2', artwork: '', isPlaying: true, isLiked: false, elapsed: '1:12', duration: '3:24' },
             settings: { position: 'center', expandOnHover: true, showTitle: true },
-            winter: true,
             reduceMotion: false,
             language: 'ru',
         };
@@ -855,7 +899,6 @@
             },
             onState: (listener) => listeners.push(listener),
             onAnnounce: () => undefined,
-            onBeat: () => undefined,
         };
     }
 })();

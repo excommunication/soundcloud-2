@@ -49,7 +49,7 @@ export interface Appearance {
 
 export const APPEARANCE_DEFAULTS: Appearance = {
     effect: 'liquid',
-    palette: 'aurum',
+    palette: 'cover',
     colors: ['#3a6bff', '#7a3cff', '#00c2ff'],
     speed: 35,
     intensity: 60,
@@ -421,6 +421,52 @@ void main(){
     );
 }
 
+/** Текст песни поверх обложки карточки. Отдельно от оформления: в виде Default карточку можно добавить без него */
+export function lyricsCss(): string[] {
+    const w = 'html body #sc-wave';
+    return [
+        // Текст песни поверх обложки (2.8.1, для съёмки роликов): обложка затемнена, строки по центру. Размер обложки
+        // в режиме текста тот же (2.9.0): раньше она росла с 236 до 320 px, и весь блок прыгал при включении текста.
+        // Текст листается внутри обложки, крупный кадр для роликов теперь даёт режим «Для роликов»
+        `${w} .scw-cover.lyr{width:var(--scw-cover-size);height:var(--scw-cover-size)}`,
+        `${w} .scw-cover.lyr .scw-img{filter:brightness(.62) saturate(1.1)}`,
+        `${w} .scw-lyrics-note{position:absolute;left:0;right:0;bottom:12px;z-index:3;margin:0;text-align:center;font-size:12px;font-weight:600;color:rgba(255,255,255,.78);text-shadow:0 1px 8px rgba(0,0,0,.7);pointer-events:none}`,
+        `${w} .scw-lyrics{position:absolute;inset:0;z-index:3;margin:0;border-radius:inherit;overflow:hidden;background:radial-gradient(120% 80% at 50% 50%,rgba(0,0,0,.12),rgba(0,0,0,.5));box-shadow:none}`,
+        // Текст в такт (2.8.3), для роликов: строки едут лентой, текущая крупно посередине, слова загораются по одному
+        // с пружинкой и свечением цвета обложки, вся строка чуть набухает на ударе баса. Соседние строки размыты
+        `${w} .scw-lyrics-rows{position:absolute;inset:0;max-height:none;overflow:auto;padding:38% 14px;box-sizing:border-box;scrollbar-width:none;text-align:center;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}`,
+        `${w} .scw-lyrics[data-synced] .scw-lyrics-rows{overflow:hidden;padding:0 20px}`,
+        `${w} .scw-lyrics-track{position:relative;will-change:transform;transition:transform .75s cubic-bezier(.22,1,.36,1)}`,
+        `${w} .scw-lyrics-track.calm{transition:none}`,
+        `${w} .scw-lyrics-rows::-webkit-scrollbar{display:none}`,
+        `${w} .scw-lyric{all:unset;display:block;box-sizing:border-box;width:100%;padding:5px 0;font-size:19px;line-height:1.16;font-weight:900;letter-spacing:-.5px;text-align:center;color:rgba(255,255,255,.3);text-shadow:0 2px 14px rgba(0,0,0,.6);cursor:pointer;` +
+            `transform:scale(.92);transform-origin:center;filter:blur(1.6px);opacity:.75;transition:color .45s ease,transform .6s cubic-bezier(.22,1,.36,1),filter .5s ease,opacity .5s ease}`,
+        `${w} .scw-lyric.near{filter:blur(.7px);opacity:.9}`,
+        `${w} .scw-lyric.past{color:rgba(255,255,255,.45)}`,
+        `${w} .scw-lyric.now{color:rgba(255,255,255,.38);transform:scale(1.04);filter:none;opacity:1}`,
+        `${w} .scw-lyric:hover{filter:none;opacity:1}`,
+        `${w} .scw-ln{display:inline-block;transform:scale(1);transition:transform 80ms ease-out}`,
+        `html.sca-playing:not(.sca-fx-off) ${w} .scw-lyric.now .scw-ln{transform:scale(calc(1 + var(--sca-kick,0) * .07)) translateY(calc(var(--sca-kick,0) * -2px))}`,
+        `${w} .scw-w{display:inline-block;transition:color .22s ease,text-shadow .4s ease,transform .5s cubic-bezier(.34,1.56,.64,1),filter .3s ease}`,
+        `${w} .scw-lyric.now .scw-w{transform:translateY(.12em) scale(.96)}`,
+        `${w} .scw-lyric.now .scw-w.on{color:#fff;transform:none;text-shadow:0 0 22px color-mix(in srgb,var(--sca-c1,#fff) 75%,transparent),0 0 2px rgba(255,255,255,.6),0 2px 14px rgba(0,0,0,.7);animation:scw-word .5s cubic-bezier(.34,1.56,.64,1) both}`,
+        `${w} .scw-lyric.past .scw-w{color:rgba(255,255,255,.5)}`,
+        '@keyframes scw-word{0%{transform:translateY(.3em) scale(.86);filter:blur(5px);opacity:.4}55%{transform:translateY(-.04em) scale(1.1);filter:blur(0);opacity:1}100%{transform:none;filter:none;opacity:1}}',
+        `html.scm-reduce ${w} .scw-w,html.scm-reduce ${w} .scw-lyrics-track,html.scm-reduce ${w} .scw-ln{animation:none!important;transition:none!important}`,
+        `@media (prefers-reduced-motion:reduce){${w} .scw-w,${w} .scw-lyrics-track,${w} .scw-ln{animation:none!important;transition:none!important}}`,
+        `${w} .scw-lyric.plain{cursor:text;user-select:text;font-size:16px;font-weight:800;color:rgba(255,255,255,.88);filter:none;opacity:1;transform:none}`,
+        // Плашки на обложке (2.8.5): «Скрыть текст» сверху справа поверх текста, «Показать текст» снизу справа, когда
+        // текст выключен. Подписаны словами и видны на наведении, поэтому в ролик не попадают
+        `${w} .scw-cover-chip{position:absolute;z-index:4;height:30px;padding:0 12px 0 9px;display:inline-flex;align-items:center;gap:6px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;color:#fff;background:rgba(0,0,0,.45);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);opacity:0;transform:translateY(4px);transition:opacity .2s ease,transform .2s var(--sc2-ease),background .15s ease}`,
+        `${w} .scw-cover-chip svg{width:15px;height:15px;flex:none;fill:currentColor}`,
+        `${w} .scw-lyrics-hide{top:10px;right:10px}`,
+        `${w} .scw-lyrics-show{right:10px;bottom:10px}`,
+        `${w} .scw-cover:hover .scw-cover-chip,${w} .scw-cover-chip:focus-visible{opacity:1;transform:none}`,
+        `${w} .scw-cover-chip:hover{background:rgba(0,0,0,.62)}`,
+        `${w} .scw-lyrics-src{position:absolute;left:0;right:0;bottom:8px;padding:0;text-align:center;font-size:10px;color:rgba(255,255,255,.55);pointer-events:none}`,
+    ];
+}
+
 /** Стекло и мелкая моторика поверх сайта. Селекторы тёмной темы SoundCloud; без эффекта фон сайта остаётся сплошным */
 export function appearanceCss(appearance: Appearance): string {
     const a = appearance;
@@ -588,45 +634,7 @@ export function appearanceCss(appearance: Appearance): string {
         `@media (max-width:1100px){${w} .scw-meta.outside .scw-chip:not(.scw-chip-main) span{display:none}${w} .scw-meta.outside .scw-chip:not(.scw-chip-main){padding:0 9px}}`,
         `${w} .scw-btn.scw-primary{background:#fff;color:var(--sc2-ink);box-shadow:0 10px 24px -12px rgba(0,0,0,.8)}`,
         `${w} .scw-btn.scw-primary:hover{background:#fff;filter:brightness(.95)}`,
-        // Текст песни поверх обложки (2.8.1, для съёмки роликов): обложка затемнена, строки по центру. Размер обложки
-        // в режиме текста тот же (2.9.0): раньше она росла с 236 до 320 px, и весь блок прыгал при включении текста.
-        // Текст листается внутри обложки, крупный кадр для роликов теперь даёт режим «Для роликов»
-        `${w} .scw-cover.lyr{width:var(--scw-cover-size);height:var(--scw-cover-size)}`,
-        `${w} .scw-cover.lyr .scw-img{filter:brightness(.62) saturate(1.1)}`,
-        `${w} .scw-lyrics-note{position:absolute;left:0;right:0;bottom:12px;z-index:3;margin:0;text-align:center;font-size:12px;font-weight:600;color:rgba(255,255,255,.78);text-shadow:0 1px 8px rgba(0,0,0,.7);pointer-events:none}`,
-        `${w} .scw-lyrics{position:absolute;inset:0;z-index:3;margin:0;border-radius:inherit;overflow:hidden;background:radial-gradient(120% 80% at 50% 50%,rgba(0,0,0,.12),rgba(0,0,0,.5));box-shadow:none}`,
-        // Текст в такт (2.8.3), для роликов: строки едут лентой, текущая крупно посередине, слова загораются по одному
-        // с пружинкой и свечением цвета обложки, вся строка чуть набухает на ударе баса. Соседние строки размыты
-        `${w} .scw-lyrics-rows{position:absolute;inset:0;max-height:none;overflow:auto;padding:38% 14px;box-sizing:border-box;scrollbar-width:none;text-align:center;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}`,
-        `${w} .scw-lyrics[data-synced] .scw-lyrics-rows{overflow:hidden;padding:0 20px}`,
-        `${w} .scw-lyrics-track{position:relative;will-change:transform;transition:transform .75s cubic-bezier(.22,1,.36,1)}`,
-        `${w} .scw-lyrics-track.calm{transition:none}`,
-        `${w} .scw-lyrics-rows::-webkit-scrollbar{display:none}`,
-        `${w} .scw-lyric{all:unset;display:block;box-sizing:border-box;width:100%;padding:5px 0;font-size:19px;line-height:1.16;font-weight:900;letter-spacing:-.5px;text-align:center;color:rgba(255,255,255,.3);text-shadow:0 2px 14px rgba(0,0,0,.6);cursor:pointer;` +
-            `transform:scale(.92);transform-origin:center;filter:blur(1.6px);opacity:.75;transition:color .45s ease,transform .6s cubic-bezier(.22,1,.36,1),filter .5s ease,opacity .5s ease}`,
-        `${w} .scw-lyric.near{filter:blur(.7px);opacity:.9}`,
-        `${w} .scw-lyric.past{color:rgba(255,255,255,.45)}`,
-        `${w} .scw-lyric.now{color:rgba(255,255,255,.38);transform:scale(1.04);filter:none;opacity:1}`,
-        `${w} .scw-lyric:hover{filter:none;opacity:1}`,
-        `${w} .scw-ln{display:inline-block;transform:scale(1);transition:transform 80ms ease-out}`,
-        `html.sca-playing:not(.sca-fx-off) ${w} .scw-lyric.now .scw-ln{transform:scale(calc(1 + var(--sca-kick,0) * .07)) translateY(calc(var(--sca-kick,0) * -2px))}`,
-        `${w} .scw-w{display:inline-block;transition:color .22s ease,text-shadow .4s ease,transform .5s cubic-bezier(.34,1.56,.64,1),filter .3s ease}`,
-        `${w} .scw-lyric.now .scw-w{transform:translateY(.12em) scale(.96)}`,
-        `${w} .scw-lyric.now .scw-w.on{color:#fff;transform:none;text-shadow:0 0 22px color-mix(in srgb,var(--sca-c1,#fff) 75%,transparent),0 0 2px rgba(255,255,255,.6),0 2px 14px rgba(0,0,0,.7);animation:scw-word .5s cubic-bezier(.34,1.56,.64,1) both}`,
-        `${w} .scw-lyric.past .scw-w{color:rgba(255,255,255,.5)}`,
-        '@keyframes scw-word{0%{transform:translateY(.3em) scale(.86);filter:blur(5px);opacity:.4}55%{transform:translateY(-.04em) scale(1.1);filter:blur(0);opacity:1}100%{transform:none;filter:none;opacity:1}}',
-        `html.scm-reduce ${w} .scw-w,html.scm-reduce ${w} .scw-lyrics-track,html.scm-reduce ${w} .scw-ln{animation:none!important;transition:none!important}`,
-        `@media (prefers-reduced-motion:reduce){${w} .scw-w,${w} .scw-lyrics-track,${w} .scw-ln{animation:none!important;transition:none!important}}`,
-        `${w} .scw-lyric.plain{cursor:text;user-select:text;font-size:16px;font-weight:800;color:rgba(255,255,255,.88);filter:none;opacity:1;transform:none}`,
-        // Плашки на обложке (2.8.5): «Скрыть текст» сверху справа поверх текста, «Показать текст» снизу справа, когда
-        // текст выключен. Подписаны словами и видны на наведении, поэтому в ролик не попадают
-        `${w} .scw-cover-chip{position:absolute;z-index:4;height:30px;padding:0 12px 0 9px;display:inline-flex;align-items:center;gap:6px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;color:#fff;background:rgba(0,0,0,.45);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);opacity:0;transform:translateY(4px);transition:opacity .2s ease,transform .2s var(--sc2-ease),background .15s ease}`,
-        `${w} .scw-cover-chip svg{width:15px;height:15px;flex:none;fill:currentColor}`,
-        `${w} .scw-lyrics-hide{top:10px;right:10px}`,
-        `${w} .scw-lyrics-show{right:10px;bottom:10px}`,
-        `${w} .scw-cover:hover .scw-cover-chip,${w} .scw-cover-chip:focus-visible{opacity:1;transform:none}`,
-        `${w} .scw-cover-chip:hover{background:rgba(0,0,0,.62)}`,
-        `${w} .scw-lyrics-src{position:absolute;left:0;right:0;bottom:8px;padding:0;text-align:center;font-size:10px;color:rgba(255,255,255,.55);pointer-events:none}`,
+        ...lyricsCss(),
         `${w} .scw-up-h{font-size:13px;line-height:16px;font-weight:700;letter-spacing:.02em;color:var(--sc2-text-2);margin:24px 0 8px}`,
         `${w} .scw-tiles:not(.scw-shelf){gap:12px}`,
         // «Далее» (2.13.6): одна компактная строка при любой ширине окна, число плиток по ширине блока; стекла на плитках нет (дёшево для GPU)
@@ -778,6 +786,7 @@ export function appearanceCss(appearance: Appearance): string {
         `${bar} .scd-dock{flex:none;margin-left:0;padding:0;gap:6px;background:none;box-shadow:none}`,
         // Кнопки справа по смыслу (2.8.3): док растворяется в ряду кнопок сайта, порядок задаётся order.
         // Оценка: лайк, «Не нравится», «Больше такого» · очередь: «Следующим», «Волна от трека», очередь сайта · подписка · «К дропу»
+        // 2.15.12: из них на виду лайк, «Не нравится» и очередь, остальные скрыты в «⋯» (narrowLayout, класс sca-tidy); порядок для узкого случая без «⋯»
         `${bar} .playbackSoundBadge__actions{flex-wrap:nowrap}`,
         `${bar} .playbackSoundBadge__actions>.scd-dock{display:contents}`,
         `${bar} .playbackSoundBadge__actions>*{order:60}`,
@@ -1377,7 +1386,7 @@ export function auroraPage(config: AuroraConfig): void {
             item.addEventListener('click', (event) => {
                 event.stopPropagation();
                 chooseFxMode(mode);
-                fxButton?.focus();
+                fxAnchor()?.focus();
             });
             pop.append(item);
         }
@@ -1444,12 +1453,19 @@ export function auroraPage(config: AuroraConfig): void {
         range.disabled = fxMode !== 'full';
         fxPop.querySelector('.sca-fx-beat')?.classList.toggle('off', fxMode !== 'full');
     }
+    // Кнопка эффектов живёт в «⋯» (2.15.12): у скрытой кнопки нет места на экране, поэтому меню встаёт над «⋯»
+    // и фокус после выбора и Escape возвращается к ней
+    function fxAnchor(): HTMLElement | null {
+        if (fxButton?.getClientRects().length) return fxButton;
+        return moreButton?.isConnected ? moreButton : fxButton;
+    }
     function openFxMenu(): void {
-        if (!fxButton) return;
+        const anchor = fxAnchor();
+        if (!fxButton || !anchor) return;
         fxPop ??= buildFxMenu();
         syncFxMenu();
         if (!fxPop.isConnected) document.body.append(fxPop);
-        const box = fxButton.getBoundingClientRect();
+        const box = anchor.getBoundingClientRect();
         fxPop.style.left = Math.max(125, Math.min(window.innerWidth - 125, box.left + box.width / 2)) + 'px';
         fxPop.style.top = box.top - 8 + 'px';
         fxPop.classList.add('on');
@@ -1468,70 +1484,105 @@ export function auroraPage(config: AuroraConfig): void {
     const onFxKey = (event: KeyboardEvent): void => {
         if (event.key === 'Escape' && fxPop?.classList.contains('on')) {
             closeFxMenu();
-            fxButton?.focus();
+            fxAnchor()?.focus();
         }
     };
     document.addEventListener('pointerdown', onFxAway, true);
     document.addEventListener('keydown', onFxKey, true);
     window.addEventListener('resize', closeFxMenu);
     applyFx();
-    // Ряд кнопок справа (2.12.2): когда он не помещается, второстепенные кнопки уходят в меню «…», а не обрезаются и не
-    // наползают на название. Лайк, «Не нравится» (2.15.7: оценка трека, её не находили в «…»), кнопка эффектов и сама «…»
-    // остаются всегда. Порядок ухода: «К дропу», «Больше такого», «Волна от трека», «Следующим», подписка, очередь.
-    // Скрытая кнопка живая: пункт меню нажимает её
-    const OVF_ORDER = ['drop', 'more', 'wave', 'next', 'follow', 'queue'];
+    // Сразу, до первого замера бара: второстепенные кнопки не мелькают в ряду, пока «⋯» ещё не встала
+    document.documentElement.classList.add('sca-tidy');
+    // Ряд кнопок справа (2.12.2, разгружен в 2.15.12). Справа от названия на виду только лайк, «Не нравится», очередь сайта и «⋯»,
+    // за разделителем режим роликов и громкость: семнадцать одинаковых кругов подряд не различали. Второстепенное всегда в «⋯»
+    // пунктами со значком и подписью: «Слушать следующим», «Волна по треку», «Больше такого», «К дропу», подписка, «С другом», эффекты.
+    // Очередь уходит в «⋯», только когда ряд не помещается. Скрытая кнопка живая: пункт меню нажимает её, обработчики те же.
+    // Прячет их CSS (narrowLayout) по классу sca-tidy на <html>: класс стоит, пока жив этот скрипт с «⋯», и кнопки не мелькают до замера
+    const OVF_ORDER = ['next', 'wave', 'more', 'drop', 'follow', 'jam', 'fx', 'queue'];
+    // Эти уходят в «⋯» только в тесном окне, остальные из OVF_ORDER всегда там
+    const OVF_TIGHT = ['queue'];
     const OVF_SELECTOR: Record<string, string> = {
-        drop: '[data-act="drop"]',
-        more: '[data-act="more"]',
-        wave: '[data-act="wave"]',
-        next: '[data-act="next"]',
-        follow: '.sc-button-follow',
-        queue: '[class*="showQueue"]',
+        next: '.scd-dock>[data-act="next"]',
+        wave: '.scd-dock>[data-act="wave"]',
+        more: '.scd-dock>[data-act="more"]',
+        drop: '.scd-dock>[data-act="drop"]',
+        follow: '.playbackSoundBadge__actions .sc-button-follow',
+        jam: '.scj-chip.bar',
+        fx: 'button.sca-fx',
+        queue: '.playbackSoundBadge__actions [class*="showQueue"]',
     };
     const OVF_LABEL: Record<string, string> = ruFx
-        ? { drop: 'К дропу', more: 'Больше такого', wave: 'Волна по треку', next: 'Слушать следующим', follow: 'Подписаться', dislike: 'Не нравится', queue: 'Очередь' }
-        : { drop: 'Jump to the drop', more: 'More like this', wave: 'Wave from track', next: 'Play next', follow: 'Follow', dislike: 'Dislike', queue: 'Queue' };
+        ? { drop: 'К дропу', more: 'Больше такого', wave: 'Волна по треку', next: 'Слушать следующим', follow: 'Подписаться', jam: 'Слушать вместе с другом', fx: 'Эффекты', dislike: 'Не нравится', queue: 'Очередь' }
+        : { drop: 'Jump to the drop', more: 'More like this', wave: 'Wave from track', next: 'Play next', follow: 'Follow', jam: 'Listen together with a friend', fx: 'Effects', dislike: 'Dislike', queue: 'Queue' };
+    // Значки на случай, если у кнопки сайта картинка фоном, а не svg: у пункта меню значок есть всегда
+    const OVF_ICON: Record<string, string> = {
+        follow: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5" r="2.6" fill="currentColor"/><path fill="currentColor" d="M1 13.5a5 5 0 0 1 10 0zM12.25 4.5h1.5v2h2V8h-2v2h-1.5V8h-2V6.5h2z"/></svg>',
+        queue: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1.5 3h13v1.5h-13zM1.5 7.25h13v1.5h-13zM1.5 11.5h8V13h-8z"/></svg>',
+    };
     let moreButton: HTMLButtonElement | null = null;
     let morePop: HTMLElement | null = null;
     let fitBusy = false;
     let fitKey = '';
     const OVF_DOTS = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="13" cy="8" r="1.4" fill="currentColor"/></svg>';
-    function ovfItems(actions: Element): Array<{ key: string; node: HTMLElement }> {
-        const list: Array<{ key: string; node: HTMLElement }> = [];
+    type OvfItem = { key: string; node: HTMLElement };
+    /** Кнопки бара, которые уходят в «⋯», в порядке меню. Ищутся по всему ряду плеера: джем и эффекты стоят вне ряда бейджа */
+    function ovfItems(root: Element): OvfItem[] {
+        const list: OvfItem[] = [];
         for (const key of OVF_ORDER) {
-            const node = actions.querySelector<HTMLElement>(OVF_SELECTOR[key]);
+            const node = root.querySelector<HTMLElement>(OVF_SELECTOR[key]);
             if (node) list.push({ key, node });
         }
         return list;
     }
+    const ovfHidden = (item: OvfItem): boolean => !OVF_TIGHT.includes(item.key) || item.node.classList.contains('sca-ovf');
+    const ovfLabel = (item: OvfItem): string => item.node.getAttribute('aria-label') || item.node.getAttribute('title') || OVF_LABEL[item.key];
+    const ovfIcon = (item: OvfItem): string => item.node.querySelector('svg')?.outerHTML ?? OVF_ICON[item.key] ?? '';
+    const barRow = (): HTMLElement | null => document.querySelector<HTMLElement>('.playControls .playControls__elements');
     function closeMore(): void {
         morePop?.classList.remove('on');
         moreButton?.setAttribute('aria-expanded', 'false');
     }
+    // Запасное меню «⋯», пока меню трека из волны нет: только ушедшие кнопки. Стрелки, Home и End ходят по пунктам, Escape закрывает
     function openMore(): void {
-        const actions = moreButton?.parentElement;
-        if (!moreButton || !actions) return;
-        const hiddenItems = ovfItems(actions).filter((item) => item.node.classList.contains('sca-ovf'));
+        const row = barRow();
+        if (!moreButton || !row) return;
+        const hiddenItems = ovfItems(row).filter(ovfHidden);
         if (!hiddenItems.length) return;
-        morePop ??= Object.assign(document.createElement('div'), { className: 'sca-more-pop' });
-        morePop.setAttribute('role', 'menu');
+        if (!morePop) {
+            morePop = Object.assign(document.createElement('div'), { className: 'sca-more-pop' });
+            morePop.setAttribute('role', 'menu');
+            morePop.setAttribute('aria-label', moreButton.title);
+            morePop.addEventListener('keydown', (event) => {
+                const stops = [...(morePop?.querySelectorAll<HTMLElement>('.sca-more-item') ?? [])];
+                const at = stops.indexOf(document.activeElement as HTMLElement);
+                let next = -1;
+                if (event.key === 'ArrowDown') next = (at + 1) % stops.length;
+                else if (event.key === 'ArrowUp') next = (at - 1 + stops.length) % stops.length;
+                else if (event.key === 'Home') next = 0;
+                else if (event.key === 'End') next = stops.length - 1;
+                else if (event.key === 'Tab') closeMore();
+                if (next < 0) return;
+                event.preventDefault();
+                stops[next]?.focus();
+            });
+        }
         morePop.textContent = '';
         for (const item of hiddenItems) {
-            const row = document.createElement('button');
-            row.type = 'button';
-            row.className = 'sca-more-item';
-            row.setAttribute('role', 'menuitem');
-            const icon = item.node.querySelector('svg');
-            if (icon) row.append(icon.cloneNode(true));
+            const entry = document.createElement('button');
+            entry.type = 'button';
+            entry.className = 'sca-more-item';
+            entry.setAttribute('role', 'menuitem');
+            entry.insertAdjacentHTML('beforeend', ovfIcon(item));
             const text = document.createElement('span');
-            text.textContent = item.node.getAttribute('aria-label') || item.node.getAttribute('title') || OVF_LABEL[item.key];
-            row.append(text);
-            row.addEventListener('click', (event) => {
+            text.textContent = ovfLabel(item);
+            entry.append(text);
+            entry.addEventListener('click', (event) => {
                 event.stopPropagation();
                 closeMore();
+                moreButton?.focus();
                 item.node.click();
             });
-            morePop.append(row);
+            morePop.append(entry);
         }
         if (!morePop.isConnected) document.body.append(morePop);
         const box = moreButton.getBoundingClientRect();
@@ -1543,21 +1594,19 @@ export function auroraPage(config: AuroraConfig): void {
     }
     type TrackMenu = (request: { anchor: HTMLElement; byKeyboard: boolean; extras: Array<{ id: string; label: string; icon?: string; run(): void }> }) => boolean;
     const trackMenu = (): TrackMenu | undefined => (host as { __scTrackMenu?: TrackMenu }).__scTrackMenu;
-    // Пункты места: скрытые кнопки бара, которых нет в общем наборе меню трека
-    const OVF_EXTRA = ['follow', 'queue'];
+    // Пункты места: ушедшие кнопки бара, которых нет в общем наборе меню трека. «Слушать следующим», «Волна по треку»,
+    // «Больше такого» и «К дропу» в нём уже есть и зовут те же действия, что кнопки дока
+    // В виде Default эффектов нет, и пункт про них в «⋯» ничего бы не менял
+    const plainLook = (): boolean => document.documentElement.dataset.scUi === 'default';
+    const OVF_EXTRA = ['follow', 'jam', 'fx', 'queue'];
     function openTrackMenu(byKeyboard: boolean): boolean {
         const open = trackMenu();
-        const actions = moreButton?.parentElement;
-        if (!open || !moreButton || !actions) return false;
+        const row = barRow();
+        if (!open || !moreButton || !row) return false;
         closeMore();
-        const extras = ovfItems(actions)
-            .filter((item) => OVF_EXTRA.includes(item.key) && item.node.classList.contains('sca-ovf'))
-            .map((item) => ({
-                id: item.key,
-                label: item.node.getAttribute('aria-label') || item.node.getAttribute('title') || OVF_LABEL[item.key],
-                icon: item.node.querySelector('svg')?.outerHTML,
-                run: () => item.node.click(),
-            }));
+        const extras = ovfItems(row)
+            .filter((item) => OVF_EXTRA.includes(item.key) && ovfHidden(item) && !(item.key === 'fx' && plainLook()))
+            .map((item) => ({ id: item.key, label: ovfLabel(item), icon: ovfIcon(item), run: () => item.node.click() }));
         return open({ anchor: moreButton, byKeyboard, extras });
     }
     function ensureMoreButton(actions: HTMLElement): HTMLButtonElement {
@@ -1566,12 +1615,12 @@ export function auroraPage(config: AuroraConfig): void {
             moreButton.type = 'button';
             moreButton.className = 'sca-more';
             moreButton.innerHTML = OVF_DOTS;
-            moreButton.title = ruFx ? 'Действия с треком' : 'Track actions';
+            moreButton.title = ruFx ? 'Ещё действия' : 'More actions';
             moreButton.setAttribute('aria-label', moreButton.title);
             moreButton.setAttribute('aria-haspopup', 'menu');
             moreButton.setAttribute('aria-expanded', 'false');
             // 2.13.6: «⋯» открывает то же меню трека, что правый клик (wave/menu.ts): полный набор действий играющего трека
-            // плюс ушедшие в «⋯» кнопки бара, которым в нём места нет (подписка, очередь). Без раздела волны — прежний список
+            // плюс ушедшие в «⋯» кнопки бара, которым в нём места нет (подписка, «С другом», эффекты, очередь). Без волны — запасной список
             moreButton.dataset.trackMenu = 'bar';
             moreButton.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -1582,17 +1631,18 @@ export function auroraPage(config: AuroraConfig): void {
             // Стрелка вниз на кнопке открывает меню и встаёт на первый пункт
             moreButton.addEventListener('keydown', (event) => {
                 if (event.key !== 'ArrowDown' || moreButton?.getAttribute('aria-expanded') === 'true') return;
-                if (openTrackMenu(true)) event.preventDefault();
+                event.preventDefault();
+                if (!openTrackMenu(true)) openMore();
             });
         }
         if (moreButton.parentElement !== actions) actions.append(moreButton);
         return moreButton;
     }
-    // Не помещается: название трека сжато меньше ~110 px или хвост ряда вылез за край окна
+    // Не помещается: название трека сжато меньше ~110 px или хвост ряда (бейдж, режим роликов, громкость) вылез за край окна
     function barTight(elements: HTMLElement, actions: HTMLElement): boolean {
         const edge = Math.min(document.documentElement.clientWidth, elements.getBoundingClientRect().right) - 8;
-        const tail = fxButton?.isConnected ? fxButton : actions;
-        if (tail.getBoundingClientRect().right > edge + 0.5) return true;
+        const tails = [actions, ...elements.querySelectorAll<HTMLElement>('.scc-open, .scv[data-kind="bar"]')];
+        if (Math.max(...tails.map((node) => node.getBoundingClientRect().right)) > edge + 0.5) return true;
         const badge = actions.closest<HTMLElement>('.playbackSoundBadge');
         if (!badge) return false;
         const avatar = badge.querySelector<HTMLElement>('.playbackSoundBadge__avatar');
@@ -1601,24 +1651,25 @@ export function auroraPage(config: AuroraConfig): void {
     }
     function fitBar(): void {
         if (fitBusy) return;
-        const elements = document.querySelector<HTMLElement>('.playControls .playControls__elements');
+        const elements = barRow();
         const actions = elements?.querySelector<HTMLElement>('.playbackSoundBadge__actions');
         if (!elements || !actions) return;
         fitBusy = true;
         try {
             const more = ensureMoreButton(actions);
-            const items = ovfItems(actions);
-            for (const item of items) item.node.classList.remove('sca-ovf');
-            // С меню трека «⋯» видна всегда: в нём полный набор действий, а не только ушедшие кнопки
-            more.classList.toggle('on', !!trackMenu());
+            document.documentElement.classList.add('sca-tidy');
+            const items = ovfItems(elements);
+            const tight = items.filter((item) => OVF_TIGHT.includes(item.key));
+            for (const item of tight) item.node.classList.remove('sca-ovf');
             if (barTight(elements, actions)) {
-                more.classList.add('on');
-                for (const item of items) {
+                for (const item of tight) {
                     item.node.classList.add('sca-ovf');
                     if (!barTight(elements, actions)) break;
                 }
             }
-            if (!more.classList.contains('on') || !actions.querySelector('.sca-ovf')) closeMore();
+            // «⋯» видна, когда в ней что-то есть: меню трека или ушедшие кнопки
+            more.classList.toggle('on', !!trackMenu() || items.some(ovfHidden));
+            if (!more.classList.contains('on')) closeMore();
         } finally {
             fitBusy = false;
         }
@@ -1626,8 +1677,8 @@ export function auroraPage(config: AuroraConfig): void {
     // Пересчёт по изменению размера и по составу ряда (сайт и док перерисовывают кнопки сами)
     function fitSignature(): string {
         const actions = document.querySelector('.playControls .playbackSoundBadge__actions');
-        const chip = document.querySelector('.playControls .scj-chip');
-        return [window.innerWidth, actions?.querySelectorAll('button,a').length ?? 0, chip?.textContent ?? '', fxButton?.isConnected ? 1 : 0].join('|');
+        const chip = document.querySelector('.playControls .scj-chip.bar');
+        return [window.innerWidth, actions?.querySelectorAll('button,a').length ?? 0, chip ? 1 : 0, chip?.textContent ?? '', fxButton?.isConnected ? 1 : 0, trackMenu() ? 1 : 0].join('|');
     }
     // Подсказка и подпись для скринридера у кнопки повтора: выкл / очередь / трек
     function syncRepeat(): void {
@@ -1705,7 +1756,6 @@ export function auroraPage(config: AuroraConfig): void {
     }
     const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
     const motionCalm = (): boolean => reduceQuery.matches || document.documentElement.classList.contains('scm-reduce');
-    const islandBeat = beatInit();
     let lastAudio = 0;
     let idleShown = false;
     let idleAt = 0;
@@ -1723,18 +1773,10 @@ export function auroraPage(config: AuroraConfig): void {
             document.documentElement.classList.toggle('sca-idle', idle);
             last = 0;
         }
-        // Эквалайзер острова (window.__scIslandBeat ставит main, пока остров виден и трек играет): удары нужны и без фокуса,
-        // когда остров как раз и работает, поэтому звук читается каждый кадр, а до рисования дело не доходит
-        const wantIsland = (host as { __scIslandBeat?: boolean }).__scIslandBeat === true;
-        let skipDraw = false;
         if (idle) {
-            if (now - idleAt < 120) {
-                if (!wantIsland) return;
-                skipDraw = true;
-            } else {
-                idleAt = now;
-                perfAt = 0;
-            }
+            if (now - idleAt < 120) return;
+            idleAt = now;
+            perfAt = 0;
         }
         // Звук и детектор бита идут каждый кадр, а не с частотой фона (2.8.0): на «Балансе» фон рисуется 30 раз в секунду,
         // и удар опаздывал до 33 мс и дрожал. Вспышки интерфейса тоже пишутся сразу
@@ -1742,17 +1784,9 @@ export function auroraPage(config: AuroraConfig): void {
         const amount = beatAmount(a.beat);
         const audioDt = lastAudio ? Math.min(100, now - lastAudio) : 16;
         lastAudio = now;
-        const sound = amount > 0 || wantIsland ? readAudio(now) : { bass: 0, kick: 0, level: 0, playing: musicPlaying() };
-        let hit = false;
-        if (amount > 0) hit = beatStep(beat, sound.kick, sound.level, now, audioDt);
-        else {
-            beat.pulse = beat.level = 0;
-            // Фон на биты не отзывается (сила 0), а острову они нужны: свой детектор
-            if (wantIsland) hit = beatStep(islandBeat, sound.kick, sound.level, now, audioDt);
-        }
-        // В main уходит только момент удара и его сила (2-3 раза в секунду), не кадры
-        if (hit && wantIsland && sound.playing) (window as unknown as { soundcloudAPI?: { islandBeat?: (strength: number) => void } }).soundcloudAPI?.islandBeat?.(Math.min(1, (amount > 0 ? beat : islandBeat).pulse));
-        if (skipDraw) return;
+        const sound = amount > 0 ? readAudio(now) : { bass: 0, kick: 0, level: 0, playing: musicPlaying() };
+        if (amount > 0) beatStep(beat, sound.kick, sound.level, now, audioDt);
+        else beat.pulse = beat.level = 0;
         // Просьба системы или клиента о меньшем движении: фон течёт спокойно, как на паузе, без разгона под бит
         const paused = a.calmOnPause && !sound.playing;
         const calm = paused || motionCalm();
@@ -2073,12 +2107,12 @@ export function auroraPage(config: AuroraConfig): void {
             document.removeEventListener('pointerdown', onMoreAway, true);
             document.removeEventListener('keydown', onMoreKey, true);
             for (const node of document.querySelectorAll('.playControls .sca-ovf')) node.classList.remove('sca-ovf');
+            document.documentElement.classList.remove('sca-tidy');
             moreButton?.remove();
             morePop?.remove();
             window.removeEventListener('pointermove', onMove);
             canvas?.remove();
             // Холст линии прогресса прошлых версий, если остался на странице
-            document.getElementById('sca-line')?.remove();
             club?.remove();
             thump?.remove();
             fxButton?.remove();
@@ -2092,7 +2126,7 @@ export function auroraPage(config: AuroraConfig): void {
             uiSound.dispose();
             document.removeEventListener('pointermove', onSpot);
             document.removeEventListener('pointerout', onSpotLeave);
-            document.documentElement.classList.remove('sca-line', 'sca-playing', 'sca-idle');
+            document.documentElement.classList.remove('sca-playing', 'sca-idle');
             try {
                 if (tappedGain && analyser) tappedGain.disconnect(analyser);
             } catch {

@@ -4,7 +4,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import type { BackupRestoreOutcome, BackupSaveOutcome } from '../services/backup';
 import {
-    AUTO_BACKUP_KEEP, BACKUP_EXTENSION, BACKUP_MIGRATION_MARKS, BACKUP_REASONS, BACKUP_SETTING_KEYS, autoBackupDue, backupFileName, isInside,
+    AUTO_BACKUP_KEEP, BACKUP_EXTENSION, BACKUP_MIGRATION_MARKS, BACKUP_REASONS, BACKUP_SETTING_KEYS, autoBackupDue, backupFileName, isInside, withLegacyLook,
     type BackupReason,
 } from '../services/backupPolicy';
 import type { DiagnosticJournal } from '../services/diagnosticJournal';
@@ -161,7 +161,7 @@ export function registerBackupIpc(ipc: IpcRegistry, deps: BackupIpcDeps): { runA
                     applyBackupSettings(previous, {});
                     return true;
                 });
-                if (outcome.settings) applyBackupSettings(outcome.settings, previous);
+                if (outcome.settings) applyBackupSettings(withLegacyLook(outcome.settings), previous);
             } catch (error) {
                 // Сбой посередине: всё возвращается к состоянию до восстановления
                 console.warn('Резервная копия: восстановление отменено, данные возвращаются', error);

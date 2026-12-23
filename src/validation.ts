@@ -39,6 +39,7 @@ export function validateTrackInfo(data: unknown): TrackInfo | null {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     const input = data as Partial<Record<keyof TrackInfo, unknown>>;
 
+    const nextTitle = cleanTrackString(input.nextTitle, 300);
     return {
         title: cleanTrackString(input.title, 300),
         author: cleanTrackString(input.author, 200),
@@ -50,6 +51,7 @@ export function validateTrackInfo(data: unknown): TrackInfo | null {
         isRepeat: input.isRepeat === true,
         url: cleanTrackUrl(input.url),
         artistUrl: cleanTrackUrl(input.artistUrl),
+        ...(nextTitle ? { nextTitle } : {}),
     };
 }
 

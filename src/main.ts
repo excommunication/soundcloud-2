@@ -16,9 +16,9 @@ import { homeBlockDefaults, homeBlocksCss, homePageScript, isHomeBlockKey } from
 import { waveQuietScript, waveScript } from './services/wave';
 import { quietOptionsOf, type QuietOptions } from './services/wave/quiet';
 import { pageMotionScript } from './services/pageMotion';
-import { HIDE_SITE_HEADER_CSS } from './services/siteHeader';
 import { playerAreaScript } from './services/playerArea';
-import { pastedLink } from './services/searchLink';
+import { searchLinkScript } from './services/searchLink';
+import { searchHistoryScript } from './services/searchHistory';
 import { WaveJournal } from './services/waveJournal';
 import { flushOnSessionEnd } from './services/sessionEnd';
 import { WaveExclusions } from './services/waveExclusions';
@@ -36,15 +36,21 @@ import { detectNvidiaAdapter } from './services/gpuDetection';
 import { TimeoutError, withTimeout } from './utils/withTimeout';
 import { tintIcon } from './services/devIcon';
 import { revealWindow } from './services/revealWindow';
-import { BRAINROT_SCRIPT, isBrainrotQuery } from './services/brainrot';
+import { BRAINROT_SCRIPT } from './services/brainrot';
 import { SIDEBAR, WINDOW_MIN, contentLayout, fitWindowBounds, sidebarCollapsed, sidebarWidthFor } from './services/windowBounds';
-import { SITE_ROUTES, isSettingsSection, isSiteRoute, sidebarView as buildChromeView, type HomeFocus, type SidebarLabel, type SidebarView } from './sidebar/sidebarModel';
+import { SITE_ROUTES, activeItems, isSettingsSection, isSiteRoute, type HomeFocus } from './sidebar/sidebarModel';
 import { registerSidebarIpc } from './ipc/sidebarIpc';
 import { NARROW_CSS } from './services/narrowLayout';
+import { addonDefaults, homeBlockShown, isAddonKey, normalizeUiMode, normalizeUiScene, readAddons, UI_SCENE_DEFAULT, uiModeAppearance, type Addons, type UiMode, type UiScene } from './services/uiMode';
+import { defaultSkinCss, sceneCss, uiScenePageScript } from './services/uiSkins';
+import { commandBarCss, commandBarScript } from './services/commandBar';
+import { crateCss, crateScript } from './services/crate';
+import { vinylDeckCss, vinylDeckScript } from './services/vinylDeck';
+import { vinylMovesCss, vinylMovesScript } from './services/vinylMoves';
 import { watchHiddenPage } from './services/hiddenPageWatchdog';
-import { registerWindowIpc } from './ipc/windowIpc';
+import { registerWindowIpc, type UiState } from './ipc/windowIpc';
 import { registerUpdateIpc } from './ipc/updateIpc';
-import { registerPageIpc, type PlaybackState } from './ipc/pageIpc';
+import { registerPageIpc, type PageCommand, type PlaybackState } from './ipc/pageIpc';
 import { registerWaveIpc } from './ipc/waveIpc';
 import { registerVibeIpc } from './ipc/vibeIpc';
 import { ClipGrant, registerClipIpc } from './ipc/clipIpc';
@@ -173,15 +179,12 @@ const store = new Store<Record<string, unknown>>({
         ...TEMPLATE_DEFAULTS,
         theme: 'dark',
         minimizeToTray: false,
-        navigationControlsEnabled: false,
         sidebarCollapsed: false,
         trackParserEnabled: true,
-        richPresencePreviewEnabled: false,
         autoUpdateEnabled: true,
         hidePromotions: true,
         hideEventsNearYou: true,
         hideArtistUpsells: true,
-        hideHeaderExtras: true,
         fullShuffle: true,
         quietEdges: true,
         crossfade: true,
@@ -190,6 +193,11 @@ const store = new Store<Record<string, unknown>>({
         effectsMode: 'full',
         siteLanguage: 'ru',
         ...homeBlockDefaults,
+        // uiMode здесь нет нарочно: с умолчанием перенос настроек не отличил бы новую установку от прежнего профиля
+        uiScene: UI_SCENE_DEFAULT,
+        // «Режим покоя» пластинки: после минуты без ввода остаётся одна большая пластинка
+        vinylIdle: true,
+        ...addonDefaults,
         radarDay: DEFAULT_RADAR_SCHEDULE.day,
         radarTime: DEFAULT_RADAR_SCHEDULE.time,
         accounts: [{ id: 'default', name: 'Основной аккаунт' }],
@@ -289,8 +297,8 @@ if (gpuInProcess) {
 } else if (gpuInterrupted || process.argv.includes('--separate-gpu-process')) {
     app.commandLine.removeSwitch('in-process-gpu');
 }
-// Высота шапки: хлебные крошки, поиск и кнопки окна
-const HEADER_HEIGHT = 44;
+// Тонкая полоса с кнопками окна: поиск, профиль и разделы у самого сайта
+const HEADER_HEIGHT = 32;
 // macOS check
 const isMas = process.mas === true;
 
@@ -442,36 +450,32 @@ function closeQueueDialog(): void {
     }
 }
 
-// ---- Левая панель и общая шапка ----
+// ---- Левая панель: блок по желанию, по умолчанию её нет ни в одном виде ----
 const SIDEBAR_TEXT_KEYS = [
     'sidebarNav', 'sidebarCollapse', 'sidebarExpand', 'sidebarWave', 'sidebarHome', 'sidebarFeed', 'sidebarLibrary', 'sidebarLikes', 'sidebarSets', 'sidebarAlbums',
-    'sidebarFollowing', 'sidebarSiteHistory', 'sidebarQueue', 'sidebarJam', 'sidebarLive', 'sidebarRecap', 'sidebarRecapReady', 'sidebarAppearance', 'sidebarSettings', 'sidebarNotifications',
+    'sidebarFollowing', 'sidebarSiteHistory', 'sidebarQueue', 'sidebarJam', 'sidebarLive', 'sidebarRecap', 'sidebarRecapReady', 'sidebarSettings', 'sidebarNotifications',
     'sidebarNotificationsNew', 'sidebarMessages', 'sidebarProfile', 'sidebarSignIn', 'sidebarProfileMenu', 'sidebarSwitchAccount', 'sidebarAddAccount', 'sidebarAccountsHint', 'sidebarLogout',
-    'sidebarLogoutConfirm', 'sidebarSectionGeneral', 'sidebarSectionAppearance', 'sidebarSectionSoundcloud', 'sidebarSectionHome', 'sidebarSectionIsland', 'sidebarSectionWave',
-    'sidebarSectionJam', 'sidebarSectionOptimize', 'sidebarSectionDiscord', 'sidebarSectionAccount', 'sidebarSectionBackup', 'sidebarSectionProxy', 'sidebarSectionAdvanced',
+    'sidebarLogoutConfirm', 'sidebarSectionLook', 'sidebarSectionMusic', 'sidebarSectionGeneral', 'sidebarSectionSoundcloud', 'sidebarSectionIsland', 'sidebarSectionWave',
+    'sidebarSectionDiscord',
 ] as const;
 function sidebarTexts(): Record<string, string> {
     return { lang: appLanguage(), ...Object.fromEntries(SIDEBAR_TEXT_KEYS.map((key) => [key, translationService.translate(key)])) };
 }
-/** Что подсвечено в панели и какие крошки в шапке: по адресу сайта и открытым поверх него настройкам или итогам */
-function chromeView(): SidebarView {
-    const site = contentView && !webContentsGone(contentView) ? contentView.webContents : null;
-    return buildChromeView({
-        url: site?.getURL() ?? '',
-        title: site?.getTitle() ?? '',
-        panel: settingsManager?.getView() ? 'settings' : historyManager?.isOpen() ? 'history' : 'none',
-        section: settingsManager?.currentSection() ?? '',
-        homeFocus,
-    }, (key: SidebarLabel) => translationService.translate(key));
-}
 function sidebarState(): Record<string, unknown> {
     const width = mainWindow && !mainWindow.isDestroyed() ? mainWindow.getContentBounds().width : SIDEBAR.autoCollapseBelow;
     return {
+        // В Default и на «Пластинке» панель чёрная, как страница
+        black: currentUiMode() === 'default' || currentUiScene() === 'vinyl',
         // Временно раскрытая панель выглядит развёрнутой, хотя страница под ней не сдвинута
         collapsed: sidebarCollapsed(width, sidebarPreferCollapsed()) && !sidebarPeek,
         peek: sidebarPeek,
         forced: width < SIDEBAR.autoCollapseBelow,
-        active: chromeView().active,
+        active: activeItems({
+            url: contentView && !webContentsGone(contentView) ? contentView.webContents.getURL() : '',
+            panel: settingsManager?.getView() ? 'settings' : historyManager?.isOpen() ? 'history' : 'none',
+            section: settingsManager?.currentSection() ?? '',
+            homeFocus,
+        }),
         jamLive: sidebarFlags.jamLive,
         unread: sidebarFlags.unread,
         recap: sidebarFlags.recap,
@@ -482,10 +486,49 @@ function sidebarState(): Record<string, unknown> {
 function pushSidebar(extra: Record<string, unknown> = {}): void {
     if (sidebarView && !webContentsGone(sidebarView)) sidebarView.webContents.send('sidebar-state', { ...sidebarState(), ...extra });
 }
-/** Перерисовать подсветку панели и крошки шапки: сменилась страница, открылись настройки или итоги, язык */
-function refreshChrome(): void {
-    pushSidebar();
-    if (headerView && !webContentsGone(headerView)) headerView.webContents.send('header-crumbs', chromeView().crumbs);
+/** Панель это отдельная страница, поэтому создаётся, когда её добавили, и закрывается вместе с выключателем */
+function syncSidebar(newWindow = false): void {
+    if (newWindow) sidebarView = null;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!sidebarShown()) {
+        const old = sidebarView;
+        if (!old) return;
+        sidebarView = null;
+        sidebarPeek = false;
+        mainWindow.removeBrowserView(old);
+        if (!webContentsGone(old)) old.webContents.close();
+        return;
+    }
+    if (sidebarView) return;
+    const view = new BrowserView({
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            webSecurity: true,
+            allowRunningInsecureContent: false,
+            nodeIntegrationInSubFrames: false,
+            nodeIntegrationInWorker: false,
+            preload: path.join(__dirname, 'sidebar', 'sidebarPreload.js'),
+            devTools: devMode,
+            spellcheck: false,
+        },
+    });
+    sidebarView = view;
+    trustLocalFile(view.webContents, path.join(__dirname, 'sidebar', 'sidebar.html'));
+    view.setBackgroundColor(sidebarBackground());
+    mainWindow.addBrowserView(view);
+    view.setBounds(windowLayout().sidebar);
+    view.webContents.on('did-finish-load', () => pushSidebar());
+    // Панель, раскрытая поверх страницы, складывается, когда фокус ушёл из неё
+    view.webContents.on('blur', endPeek);
+    view.webContents.loadFile(path.join(__dirname, 'sidebar', 'sidebar.html')).catch((error: unknown) => {
+        if (sidebarView === view) console.error('Не удалось открыть левую панель:', error);
+    });
+    // При запуске клавиши подключает createWindow: службы сочетаний ещё нет
+    shortcutService?.attachToWebContents(view.webContents);
+    // Ник с первого раза находится не всегда, а «Войти» панель показывает после двух промахов
+    for (const delay of [1500, 8000, 30000]) setTimeout(() => probeSite(!sidebarFlags.profile), delay);
 }
 function endPeek(): void {
     if (!sidebarPeek) return;
@@ -570,14 +613,10 @@ function runSidebarAction(id: string): void {
         navigateSite('https://soundcloud.com' + SITE_ROUTES[id]);
         if (id === 'wave') scrollToWave();
         focusSite();
-        refreshChrome();
+        pushSidebar();
         return;
     }
     switch (id) {
-        case 'appearance':
-            historyManager?.hide();
-            settingsManager.open('appearance');
-            return;
         case 'recap':
             toggleHistory();
             return;
@@ -597,7 +636,7 @@ function runSidebarAction(id: string): void {
             return;
     }
 }
-// Кнопка входа сайта скрыта вместе с его шапкой: нажимается из скрытого узла, а если её нет, вход через обычный браузер
+// Нажимается кнопка входа в шапке сайта, а если её нет, вход через обычный браузер
 function signIn(): void {
     closeOverlays();
     if (!contentView || webContentsGone(contentView)) return;
@@ -606,53 +645,7 @@ function signIn(): void {
         if (clicked !== true) void startBrowserLogin();
     }).catch(() => void startBrowserLogin());
 }
-// «Волна» в общем поле шапки: главная, дождаться блока волны и запустить разбор запроса. Если страница перезагрузилась на
-// полпути, запрос ждёт и запускается после загрузки
-let pendingVibe = '';
-let vibeRunning = false;
-function flushVibe(): void {
-    if (!pendingVibe || vibeRunning || !contentView || webContentsGone(contentView)) return;
-    const text = pendingVibe;
-    vibeRunning = true;
-    const script = '(async()=>{for(let i=0;i<80;i++){const n=document.getElementById("sc-wave");if(n&&window.__scVibeRun){n.scrollIntoView({block:"start",behavior:"smooth"});return window.__scVibeRun(' + JSON.stringify(text) + ')===true}await new Promise((r)=>setTimeout(r,500))}return "timeout"})()';
-    contentView.webContents.executeJavaScript(script).then((done) => {
-        if (pendingVibe === text && done === true) pendingVibe = '';
-        if (done === 'timeout') {
-            pendingVibe = '';
-            queueToastNotification(translationService.translate('vibeUnavailable'));
-        }
-    }).catch((error: unknown) => console.warn('Волна по описанию не запущена:', error)).finally(() => { vibeRunning = false; });
-}
-function runVibe(text: string): void {
-    homeFocus = 'wave';
-    pendingVibe = text;
-    navigateSite('https://soundcloud.com/discover');
-    flushVibe();
-    refreshChrome();
-}
-// Общее поле шапки: «Поиск» открывает страницу поиска (вставленная ссылка на SoundCloud открывается сразу), «Волна» настраивает волну
-function runHeaderSearch(text: string, mode: 'search' | 'wave'): void {
-    closeOverlays();
-    // Пасхалка: «колхоз», «ковры», «паркур» включают и выключают сплит-скрин в углу страницы
-    if (isBrainrotQuery(text)) {
-        if (contentView && !webContentsGone(contentView)) void contentView.webContents.executeJavaScript(BRAINROT_SCRIPT).catch((error: unknown) => console.warn('Пасхалка не запустилась:', error));
-        return;
-    }
-    if (mode === 'wave') {
-        runVibe(text);
-    } else {
-        navigateSite(pastedLink(text) ?? 'https://soundcloud.com/search?q=' + encodeURIComponent(text));
-        if (contentView && !webContentsGone(contentView)) contentView.webContents.focus();
-    }
-}
-// Ctrl+K отовсюду: фокус в поле шапки
-function focusHeaderSearch(): void {
-    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isFullScreen() || !headerView || webContentsGone(headerView)) return;
-    endPeek();
-    headerView.webContents.focus();
-    headerView.webContents.send('focus-search');
-}
-// Ник, аватарка и непрочитанное берутся со страницы сайта: у скрытой шапки сайта они остаются в разметке
+// Ник, аватарка и непрочитанное берутся со страницы сайта: из его шапки
 const PROFILE_PROBE = `(async () => {
     let me = null;
     try { me = window.__scPeople ? (await Promise.race([window.__scPeople([]), new Promise((r) => setTimeout(() => r(null), 6000))]))?.me ?? null : null; } catch { me = null; }
@@ -676,7 +669,8 @@ const UNREAD_PROBE = `(() => {
     return false;
 })()`;
 function probeSite(withProfile: boolean): void {
-    if (!contentView || webContentsGone(contentView) || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized()) return;
+    // Всё это нужно только панели
+    if (!sidebarView || !contentView || webContentsGone(contentView) || !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized()) return;
     const page = contentView.webContents;
     void page.executeJavaScript(UNREAD_PROBE).then((value) => {
         const unread = value === true;
@@ -729,7 +723,9 @@ function showMainWindow(): void {
 // непрозрачное и обрезано по форме плашки
 const islandAvailable = (): boolean => process.platform === 'win32';
 function islandSettings() {
-    return normalizeIsland(store.get(ISLAND_KEY));
+    const stored = normalizeIsland(store.get(ISLAND_KEY));
+    // В Default острова нет, пока его не добавили через «+»; сохранённый выбор Deluxe не меняется
+    return currentUiMode() === 'default' ? { ...stored, enabled: currentAddons().addonIsland } : stored;
 }
 /** F1 открыт на разделе острова, или открыть его там */
 function openIslandSettings(): void {
@@ -762,7 +758,6 @@ function ensureIsland(): void {
     island = new DynamicIsland({
         track: () => playback.info,
         language: () => appLanguage(),
-        winter: () => winterOn(),
         reduceMotion: () => reduceMotionNow(),
         command: (name) => void playbackController?.execute(name).catch(console.error),
         volume: async (value) => {
@@ -781,16 +776,19 @@ function ensureIsland(): void {
             const found = await lookupLyrics(track.title, track.author, duration * 1000);
             return found?.synced?.map((line) => ({ at: line.at, text: line.text })) ?? null;
         },
-        beats: (on) => {
-            const page = contentView?.webContents;
-            if (page && !page.isDestroyed()) void page.executeJavaScript('window.__scIslandBeat=' + (on ? 'true' : 'false')).catch(() => undefined);
-        },
         open: (section) => (section === 'island' ? openIslandSettings() : showMainWindow()),
         mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
         save: (next) => {
-            store.set(ISLAND_KEY, next);
+            // «Выключить» из меню острова в Default снимает добавку, а не выбор Deluxe
+            const plain = currentUiMode() === 'default';
+            if (plain) store.set('addonIsland', next.enabled);
+            const saved = plain ? { ...next, enabled: normalizeIsland(store.get(ISLAND_KEY)).enabled } : next;
+            store.set(ISLAND_KEY, saved);
             const view = settingsManager?.getView();
-            if (view && !webContentsGone(view)) view.webContents.send('island-changed', next);
+            if (view && !webContentsGone(view)) {
+                view.webContents.send('island-changed', saved);
+                view.webContents.send('ui-mode-changed', uiState());
+            }
         },
         shaped: gpuInProcess,
     }, islandSettings());
@@ -869,7 +867,7 @@ function setupTray() {
             command: (name) => void playbackController?.execute(name).catch(console.error),
             open: (section) => {
                 showMainWindow();
-                if (section && settingsManager) settingsManager.open(section === 'appearance' ? 'appearance' : 'general');
+                if (section && settingsManager) settingsManager.open(section === 'appearance' ? 'look' : 'general');
             },
             setIncognito: (value) => setDiscordIncognito(value, false),
             quit: () => app.quit(),
@@ -886,7 +884,7 @@ function setupTray() {
 }
 
 function headerTexts(): Record<string, string> {
-    const keys = ['headerBack', 'headerForward', 'headerRefresh', 'headerStop', 'headerTitleBar', 'headerMinimize', 'headerMaximize', 'headerRestore', 'headerClose', 'headerSearchPlaceholder', 'headerSearchLabel', 'headerModeSearch', 'headerModeWave', 'headerModeHint', 'headerCrumbs'] as const;
+    const keys = ['headerBack', 'headerForward', 'headerRefresh', 'headerStop', 'headerTitleBar', 'headerMinimize', 'headerMaximize', 'headerRestore', 'headerClose', 'headerLook', 'headerAdd', 'headerSettings', 'headerLikes', 'headerQueue', 'headerHistory'] as const;
     return Object.fromEntries(keys.map((key) => [key, translationService.translate(key)]));
 }
 
@@ -898,7 +896,7 @@ function applyAppLanguage(): void {
     }
     if (headerView && !webContentsGone(headerView)) headerView.webContents.send('header-texts', headerTexts());
     if (sidebarView && !webContentsGone(sidebarView)) sidebarView.webContents.send('sidebar-texts', sidebarTexts());
-    refreshChrome();
+    pushSidebar();
     historyManager?.setLanguage(appLanguage());
     if (mainWindow && !mainWindow.isDestroyed()) thumbarService?.restore(mainWindow);
     presenceService?.refresh();
@@ -931,7 +929,7 @@ function buildTrayMenu(): Menu {
             label: en ? 'Appearance' : 'Оформление',
             click: () => {
                 showMainWindow();
-                settingsManager?.open('appearance');
+                settingsManager?.open('look');
             },
         },
         {
@@ -1061,7 +1059,7 @@ function createBrowserWindow(windowState: ReturnType<typeof windowStateManager>)
             backgroundThrottling: true,
             spellcheck: false,
         },
-        backgroundColor: '#070a12',
+        backgroundColor: viewBackground(),
     });
 
     window.webContents.setUserAgent(globalUserAgent);
@@ -1129,8 +1127,10 @@ function adjustContentViews() {
 function windowLayout(): ReturnType<typeof contentLayout> {
     const full = mainWindow.isFullScreen();
     const bounds = mainWindow.getContentBounds();
-    return contentLayout(bounds, full ? 0 : HEADER_HEIGHT, sidebarWidthFor(bounds.width, sidebarPreferCollapsed(), full));
+    return contentLayout(bounds, full ? 0 : HEADER_HEIGHT, sidebarShown() ? sidebarWidthFor(bounds.width, sidebarPreferCollapsed(), full) : 0);
 }
+/** Левая панель стоит в окне, только если её добавили */
+const sidebarShown = (): boolean => currentAddons().addonSidebar;
 const sidebarPreferCollapsed = (): boolean => store.get('sidebarCollapsed', false) === true;
 // Смена состояния окна (развернуть, восстановить, полный экран): на Windows событие resize при этом приходит не всегда
 // или с прошлым размером. Виды и слои поверх страницы (настройки, история, заставка) пересчитываются сразу и ещё раз
@@ -1155,10 +1155,9 @@ function setupWindowControls() {
         header: () => headerView?.webContents ?? null,
         navigateBack,
         headerTexts,
-        search: runHeaderSearch,
-        releaseFocus: () => {
-            if (contentView && !webContentsGone(contentView)) contentView.webContents.focus();
-        },
+        uiState,
+        setUiMode,
+        openLook: () => settingsManager?.toggle('look'),
     });
 
     const sendMaximizedState = (): void => {
@@ -1460,7 +1459,7 @@ async function init() {
 
     trustLocalFile(headerView.webContents, path.join(__dirname, 'header', 'header.html'));
     // Тёмный фон видов с первого кадра: до загрузки страниц они были белыми и мигали при запуске
-    headerView.setBackgroundColor('#070a12');
+    headerView.setBackgroundColor(viewBackground());
     mainWindow.addBrowserView(headerView);
     // Места видов считает adjustContentViews по размеру содержимого окна. setAutoResize больше не ставится: он двигал виды
     // вдобавок к нему, и после «развернуть» и «восстановить» страница уезжала под край или оставляла пустую полосу
@@ -1469,31 +1468,9 @@ async function init() {
     headerView.webContents.on('did-finish-load', () => {
         winterHeader.reset();
         applyWinterHeader();
-        refreshChrome();
     });
 
-    sidebarView = new BrowserView({
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: true,
-            webSecurity: true,
-            allowRunningInsecureContent: false,
-            nodeIntegrationInSubFrames: false,
-            nodeIntegrationInWorker: false,
-            preload: path.join(__dirname, 'sidebar', 'sidebarPreload.js'),
-            devTools: devMode,
-            spellcheck: false,
-        },
-    });
-    trustLocalFile(sidebarView.webContents, path.join(__dirname, 'sidebar', 'sidebar.html'));
-    sidebarView.setBackgroundColor('#0b1020');
-    mainWindow.addBrowserView(sidebarView);
-    sidebarView.setBounds(windowLayout().sidebar);
-    sidebarView.webContents.loadFile(path.join(__dirname, 'sidebar', 'sidebar.html')).catch((error: unknown) => console.error('Не удалось открыть левую панель:', error));
-    sidebarView.webContents.on('did-finish-load', () => pushSidebar());
-    // Панель, раскрытая поверх страницы, складывается, когда фокус ушёл из неё
-    sidebarView.webContents.on('blur', endPeek);
+    syncSidebar(true);
 
     // get selected account and define partition
     const currentAccountId = store.get('currentAccountId', 'default');
@@ -1515,7 +1492,7 @@ async function init() {
         },
     });
 
-    contentView.setBackgroundColor('#070a12');
+    contentView.setBackgroundColor(viewBackground());
     // getDisplayMedia главной рамки сайта: только пока взведено разрешение из clip:record-arm, и снимается только эта рамка
     // (её содержимое без шапки и рамки окна), без выбора окна и без звука системы
     contentView.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
@@ -1582,7 +1559,7 @@ async function init() {
         gpuRuntime,
         () => windowLayout().page,
     );
-    settingsManager.onChange = refreshChrome;
+    settingsManager.onChange = () => pushSidebar();
     proxyService = new ProxyService(contentView.webContents, store, queueToastNotification, (key) => translationService.translate(key));
     adblockService = new AdblockService(contentView.webContents.session, path.join(app.getPath('userData'), 'adblock-engine.bin'));
     presenceService = new PresenceService(store, translationService);
@@ -1656,6 +1633,7 @@ async function init() {
         presence: () => presenceService,
         webhooks: () => webhookService,
         previewPresence: sendPresencePreview,
+        command: runPageCommand,
         setEffectsMode,
         setBeat: (value) => {
             const next = { ...normalizeAppearance(store.get('appearance')), beat: value };
@@ -1664,7 +1642,6 @@ async function init() {
             const settings = settingsManager?.getView()?.webContents;
             if (settings && !settings.isDestroyed()) settings.send('appearance-beat-changed', value);
         },
-        islandBeat: (strength) => island?.beat(strength),
         updateThumbar: (track) => {
             trayPopup?.push();
             island?.update();
@@ -1921,7 +1898,7 @@ async function init() {
         },
         onState: (open) => {
             if (headerView && !webContentsGone(headerView)) headerView.webContents.send('history-state', open);
-            refreshChrome();
+            pushSidebar();
         },
         restoreFocus: () => {
             if (!webContentsGone(contentView)) contentView.webContents.focus();
@@ -1935,6 +1912,7 @@ async function init() {
         onRecap: (pending) => {
             sidebarFlags.recap = pending;
             pushSidebar();
+            pushUiState();
         },
     });
     clearInterval(recapTimer);
@@ -2028,7 +2006,7 @@ async function init() {
         }
     }
 
-    // Страница сменилась: кнопки «Назад» и «Вперёд», подсветка панели и крошки шапки
+    // Страница сменилась: кнопки «Назад» и «Вперёд», подсветка панели
     const onNavigated = (_event: unknown, url: string): void => {
         updateNavigationState();
         try {
@@ -2037,13 +2015,11 @@ async function init() {
         } catch {
             homeFocus = 'wave';
         }
-        refreshChrome();
-        flushVibe();
+        pushSidebar();
         setTimeout(() => probeSite(false), 3000);
     };
     contentView.webContents.on('did-navigate', onNavigated);
     contentView.webContents.on('did-navigate-in-page', onNavigated);
-    contentView.webContents.on('page-title-updated', () => refreshChrome());
     // Полный экран из режима «Для роликов» (requestFullscreen страницы): шапка прячется, страница на весь экран
     contentView.webContents.on('enter-html-full-screen', relayoutWindow);
     contentView.webContents.on('leave-html-full-screen', relayoutWindow);
@@ -2123,8 +2099,7 @@ async function init() {
         updateNavigationState();
 
         // Ник, аватарка и непрочитанное берутся со страницы: сайт знает их не сразу после загрузки
-        refreshChrome();
-        flushVibe();
+        pushSidebar();
         for (const delay of [2500, 12000, 40000]) setTimeout(() => probeSite(!sidebarFlags.profile), delay);
 
         // Reinitialize after page load/refresh
@@ -2145,8 +2120,10 @@ async function init() {
             await contentView.webContents.executeJavaScript(homePageScript());
             await contentView.webContents.executeJavaScript(waveScript(playback.playedThisRun, quietOptions(), store.get('waveNoRussian', false) === true));
             await contentView.webContents.executeJavaScript(playerAreaScript());
-            // Страница перезагрузилась и забыла, просит ли остров удары
-            island?.resyncBeats();
+            // Поиск самого сайта виден только в Default: недавние запросы и вставленные ссылки. История раньше ссылок: стрелки и Enter
+            // по пункту списка забирает она
+            await contentView.webContents.executeJavaScript(searchHistoryScript(translationService.getLanguage()));
+            await contentView.webContents.executeJavaScript(searchLinkScript());
 
             if (presenceService) {
                 await presenceService.updatePresence(playback.info);
@@ -2228,6 +2205,8 @@ async function init() {
             applyEffectsMode();
         } else if (key === 'appearance') {
             applyThemeToContent();
+        } else if (key === 'uiMode' || key === 'uiScene' || key === 'vinylIdle' || isAddonKey(key)) {
+            applyUiMode();
         } else if (key === 'waveNoRussian') {
             void contentView.webContents.executeJavaScript('window.__scWaveNoRussian && window.__scWaveNoRussian(' + (data.value === true) + ')').catch(console.error);
         } else if (key === 'quietEdges' || key === 'crossfade' || key === 'crossfadeSeconds') {
@@ -2272,13 +2251,109 @@ async function init() {
 const viewStyles = new ViewStyles();
 function hiddenBlocksCSS(): string {
     return [
-        homeBlocksCss((key) => store.get(key, homeBlockDefaults[key]) === true),
+        homeBlocksCss((key) => homeBlockShown(key, currentUiMode(), currentAddons(), (k) => store.get(k))),
         store.get('hideArtistUpsells', true) ? ARTIST_TOOLS_CSS : '',
-        HIDE_SITE_HEADER_CSS,
-        store.get('hidePromotions', true) ? '.banner.m-promotion,.announcementBanner,[class*="nnouncementBanner"],[class*="nnouncement_banner"]{display:none!important}' : '',
+        // Шапка сайта на месте, но без Go+, входа для артистов и загрузки
+        '.header .header__fanUpsell,.header .header__forArtistsButton,.header .header__soundInput{display:none!important}',
+        store.get('hidePromotions', true) ? '.banner.m-promotion,.banner.m-get_heard,.announcementBanner,[class*="nnouncementBanner"],[class*="nnouncement_banner"]{display:none!important}' : '',
         store.get('hideEventsNearYou', true) ? '.velvetCakeModule{display:none!important}' : '',
         store.get('hideArtistUpsells', true) ? '.creatorSubscriptionsButton.header__creatorUpsell,.artistConnectItem.m-upsellNextPro,.dropdownMenu [href*="checkout.soundcloud.com"],.spotlight:has(.spotlight__upsellBanner),.spotlight__upsellBanner,.spotlight__upsellCTA,.sidebarContent:has(.velvetCakeIframe),.artistConnectContainer .tileGallery__sliderPeekForward,.artistConnectContainer .tileGallery__sliderPeekBackward,.MuiBox-root:has(a[href*="getstarted/fan-support"]){display:none!important}' : '',
     ].join('\n');
+}
+function currentUiMode(): UiMode {
+    return normalizeUiMode(store.get('uiMode'));
+}
+function currentUiScene(): UiScene {
+    return normalizeUiScene(store.get('uiScene'));
+}
+function currentAddons(): Addons {
+    return readAddons((key) => store.get(key));
+}
+// Фон окна и видов до первого кадра: в Default чистый чёрный
+function viewBackground(): string {
+    if (currentUiMode() === 'default') return '#000000';
+    return currentUiScene() === 'vinyl' ? '#050505' : '#070a12';
+}
+const sidebarBackground = (): string => (currentUiMode() === 'default' || currentUiScene() === 'vinyl' ? viewBackground() : '#0b1020');
+function uiState(): UiState {
+    const addons = currentAddons();
+    return { mode: currentUiMode(), scene: currentUiScene(), addonHeader: addons.addonHeader, addonIsland: addons.addonIsland, sidebar: sidebarShown(), recap: sidebarFlags.recap };
+}
+function pushUiState(): void {
+    for (const page of [headerView?.webContents, settingsManager?.getView()?.webContents]) {
+        if (page && !page.isDestroyed()) page.send('ui-mode-changed', uiState());
+    }
+}
+// Вид, сцена и добавки Default применяются сразу, без перезагрузки
+function applyUiMode(): void {
+    const background = viewBackground();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(background);
+    if (headerView && !webContentsGone(headerView)) headerView.setBackgroundColor(background);
+    if (contentView && !webContentsGone(contentView)) contentView.setBackgroundColor(background);
+    sidebarPeek = false;
+    syncSidebar();
+    if (sidebarView && !webContentsGone(sidebarView)) sidebarView.setBackgroundColor(sidebarBackground());
+    relayoutWindow();
+    pushSidebar();
+    applyThemeToContent();
+    // Зимнее убранство шапки гаснет и тогда, когда страницы сайта ещё нет
+    applyWinterHeader();
+    if (contentView && !webContentsGone(contentView)) {
+        void contentView.webContents.executeJavaScript(pageMotionScript(reduceMotionNow())).catch(console.error);
+    }
+    ensureIsland();
+    island?.configure(islandSettings());
+    pushUiState();
+}
+function setUiMode(mode: UiMode): void {
+    if (currentUiMode() === mode) return;
+    store.set('uiMode', mode);
+    applyUiMode();
+}
+function toggleCommandBar(): void {
+    if (!contentView || webContentsGone(contentView)) return;
+    closeOverlays();
+    contentView.webContents.focus();
+    void contentView.webContents.executeJavaScript('window.__scCommandBar?.toggle()').catch(console.error);
+}
+/** Команды из строки Ctrl+K: то же, что кнопки шапки, F1 и меню */
+function runPageCommand(name: PageCommand): void {
+    switch (name) {
+        case 'settings': settingsManager?.toggle(); return;
+        case 'history': toggleHistory(); return;
+        case 'jam': openJam(); return;
+        case 'kolkhoz':
+            void contentView.webContents.executeJavaScript(BRAINROT_SCRIPT).catch((error: unknown) => console.warn('Пасхалка не запустилась:', error));
+            return;
+        case 'look-default': setUiMode('default'); return;
+        case 'look-custom': setUiMode('custom'); return;
+        case 'island': {
+            // В Default остров это добавка, в Deluxe свой выключатель
+            if (currentUiMode() === 'default') store.set('addonIsland', !currentAddons().addonIsland);
+            else {
+                const saved = normalizeIsland(store.get(ISLAND_KEY));
+                store.set(ISLAND_KEY, { ...saved, enabled: !saved.enabled });
+            }
+            ensureIsland();
+            island?.configure(islandSettings());
+            const view = settingsManager?.getView();
+            if (view && !webContentsGone(view)) view.webContents.send('island-changed', normalizeIsland(store.get(ISLAND_KEY)));
+            pushUiState();
+            return;
+        }
+        case 'updates': {
+            // Проверка выключена или это версия разработчика: причина написана в настройках
+            const state = updateService?.getState();
+            if (!state || state.mode === 'dev' || !state.enabled) {
+                settingsManager?.open('general');
+                return;
+            }
+            updateScreenRequested = true;
+            updateScreenDismissed = false;
+            void updateService?.check().catch(console.error);
+            return;
+        }
+    }
 }
 function currentEffectsMode() {
     return normalizeEffectsMode(store.get('effectsMode'));
@@ -2299,17 +2374,20 @@ function applyWinterStill(): void {
     void contentView.webContents.executeJavaScript(winterStillScript(winterStill(screenLocked, idle, focused))).catch(() => undefined);
 }
 function winterOn(): boolean {
-    return winterEnabled(store.get(WINTER_KEY), new Date());
+    // В Default зимы нет ни на странице, ни в шапке; сохранённый выбор не меняется
+    return currentUiMode() === 'custom' && winterEnabled(store.get(WINTER_KEY), new Date());
 }
 function applyWinterHeader(): void {
     const animated = currentEffectsMode() === 'full' && store.get('reduceMotion', false) !== true;
-    void winterHeader.apply(headerView?.webContents, winterOn() ? winterHeaderCss(animated) : '');
+    // «Пластинка» без гирлянды в шапке: от зимы там остаётся тихий снег на странице
+    void winterHeader.apply(headerView?.webContents, winterOn() && currentUiScene() !== 'vinyl' ? winterHeaderCss(animated) : '');
 }
 function currentAppearance() {
-    return effectiveAppearance(store.get('appearance'), currentEffectsMode());
+    return uiModeAppearance(effectiveAppearance(store.get('appearance'), currentEffectsMode()), currentUiMode());
 }
 function reduceMotionNow(flag: boolean = store.get('reduceMotion', false) === true): boolean {
-    return effectiveReduceMotion(flag, currentEffectsMode());
+    // Режим эффектов относится к Deluxe: в Default решает только «Меньше анимаций»
+    return currentUiMode() === 'default' ? flag : effectiveReduceMotion(flag, currentEffectsMode());
 }
 // Режим применяется сразу, без перезагрузки: фон, стекло и анимации сайта
 function applyEffectsMode(): void {
@@ -2328,17 +2406,36 @@ function setEffectsMode(mode: EffectsMode): void {
 }
 function applyThemeToContent() {
     if (!contentView || webContentsGone(contentView)) return;
-    const css = [
+    const mode = currentUiMode();
+    const plain = mode === 'default';
+    const vinyl = !plain && currentUiScene() === 'vinyl';
+    // Стандартные свойства: ::-webkit-scrollbar рисуется главным потоком и отстаёт от прокрутки.
+    const scrollbar = 'html{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) rgba(255,255,255,.05)}';
+    const css = (plain ? [
+        // Default: обычный SoundCloud на чистом чёрном и только добавленные блоки
+        ':root{--background-base:#000;--background-surface:#0f0f0f;--text-base:#ffffff;}',
+        scrollbar,
+        hiddenBlocksCSS(),
+        NARROW_CSS,
+        defaultSkinCss(currentAddons()),
+        commandBarCss(),
+        crateCss(),
+    ] : [
         ':root{--background-base:#121212;--background-surface:#212121;--text-base:#ffffff;}',
-        // Стандартные свойства: ::-webkit-scrollbar рисуется главным потоком и отстаёт от прокрутки.
-        'html{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) rgba(255,255,255,.05)}',
+        scrollbar,
         hiddenBlocksCSS(),
         NARROW_CSS,
         // Оформление: стекло, скругления и прозрачный фон сайта под переливами
         appearanceCss(currentAppearance()),
+        // Сцена раньше режима эффектов: «облегчённо» и «без эффектов» гасят и её
+        sceneCss(currentUiScene()),
+        vinyl ? vinylDeckCss() : '',
+        vinyl ? vinylMovesCss() : '',
         effectsModeCss(currentEffectsMode()),
         winterPageCss(winterOn(), { mode: currentEffectsMode(), keepFramesUnfocused: currentAppearance().keepFramesUnfocused }),
-    ].join('\n');
+        commandBarCss(),
+        crateCss(),
+    ]).join('\n');
     applyWinterHeader();
     // До первой загрузки сайта страницы нет: стили и скрипты всё равно пропали бы, их ставит did-finish-load
     if (contentView.webContents.getURL()) {
@@ -2347,8 +2444,13 @@ function applyThemeToContent() {
         void contentView.webContents.executeJavaScript('for(const n of [document.documentElement,document.body]){n.classList.remove("theme-light");n.classList.add("theme-dark")}').catch(console.error);
         void contentView.webContents.executeJavaScript(pageFeaturesScript(store.get('hideArtistUpsells', true) === true)).catch(console.error);
         // Переливы WebGL за сайтом: ставятся или обновляются без перезагрузки
-        void contentView.webContents.executeJavaScript(auroraScript(currentAppearance(), currentEffectsMode())).catch(console.error);
+        void contentView.webContents.executeJavaScript(auroraScript(currentAppearance(), plain ? 'off' : currentEffectsMode())).catch(console.error);
+        void contentView.webContents.executeJavaScript(uiScenePageScript(mode, currentUiScene())).catch(console.error);
+        void contentView.webContents.executeJavaScript(vinylDeckScript(vinyl, { idle: store.get('vinylIdle', true) === true })).catch(console.error);
+        void contentView.webContents.executeJavaScript(vinylMovesScript(vinyl)).catch(console.error);
         void contentView.webContents.executeJavaScript(winterPageScript(winterOn())).catch(console.error);
+        void contentView.webContents.executeJavaScript(commandBarScript(homeBlockShown('homeWave', mode, currentAddons(), (key) => store.get(key)))).catch(console.error);
+        void contentView.webContents.executeJavaScript(crateScript()).catch(console.error);
     }
 }
 
@@ -2356,7 +2458,7 @@ function initializeShortcuts() {
     if (!mainWindow || !contentView || !settingsManager) return;
 
     shortcutService.register('openSettings', 'F1', 'Open Settings', () => settingsManager.toggle());
-    shortcutService.register('focusSearch', 'CommandOrControl+K', 'Focus search', focusHeaderSearch);
+    shortcutService.register('commandBar', 'CommandOrControl+K', 'Command Bar', toggleCommandBar);
     shortcutService.register('openHistory', 'CommandOrControl+H', 'Listening History', () => toggleHistory());
     // Как окно инкогнито в Chrome
     shortcutService.register('discordIncognito', 'CommandOrControl+Shift+N', 'Discord Incognito', () =>

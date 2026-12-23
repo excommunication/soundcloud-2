@@ -12,11 +12,6 @@ let canGoForward = false;
 let historyOpen = false;
 let isRefreshing = false;
 let navButtons = null;
-const searchInput = document.getElementById('searchInput');
-const searchForm = document.getElementById('searchForm');
-const searchMode = document.getElementById('searchMode');
-const modeButtons = [...document.querySelectorAll('.mode-btn')];
-const crumbsNode = document.getElementById('crumbs');
 let minimizeGlyphEl = null;
 let maximizeGlyphEl = null;
 let closeGlyphEl = null;
@@ -47,17 +42,12 @@ function applyTexts(next) {
     label('.title-bar', texts.headerTitleBar);
     label('#minimize-btn', texts.headerMinimize, true);
     label('#close-btn', texts.headerClose, true);
-    if (typeof texts.headerSearchPlaceholder === 'string') searchInput.placeholder = texts.headerSearchPlaceholder;
-    if (typeof texts.headerSearchLabel === 'string') {
-        searchInput.setAttribute('aria-label', texts.headerSearchLabel);
-        searchMode.setAttribute('aria-label', texts.headerSearchLabel);
-    }
-    if (typeof texts.headerModeHint === 'string') searchMode.title = texts.headerModeHint;
-    for (const button of modeButtons) {
-        const text = button.dataset.mode === 'wave' ? texts.headerModeWave : texts.headerModeSearch;
-        if (typeof text === 'string') button.textContent = text;
-    }
-    if (typeof texts.headerCrumbs === 'string') crumbsNode.setAttribute('aria-label', texts.headerCrumbs);
+    label('#history-btn', texts.headerHistory, true);
+    label('#likes-btn', texts.headerLikes, true);
+    label('#queue-btn', texts.headerQueue, true);
+    label('#settings-btn', texts.headerSettings, true);
+    label('#add-btn', texts.headerAdd, true);
+    if (typeof texts.headerLook === 'string') document.getElementById('ui-switch')?.setAttribute('aria-label', texts.headerLook);
     updateWindowControls();
 }
 
@@ -173,64 +163,56 @@ document.querySelector('.navigation-controls')?.addEventListener('click', (e) =>
     }
 });
 
+// Вид клиента: переключатель «Default | Deluxe», настоящее состояние присылает main
+const uiSwitch = document.getElementById('ui-switch');
+const uiRadios = [...(uiSwitch?.querySelectorAll('[role="radio"]') ?? [])];
+function paintUiMode(mode) {
+    for (const radio of uiRadios) {
+        const on = radio.dataset.uiMode === mode;
+        radio.setAttribute('aria-checked', String(on));
+        radio.tabIndex = on ? 0 : -1;
+    }
+    uiSwitch?.setAttribute('data-mode', mode);
+    document.body.dataset.ui = mode;
+    const add = document.getElementById('add-btn');
+    if (add) add.hidden = mode !== 'default';
+}
+function applyUiState(state) {
+    if (!state || (state.mode !== 'default' && state.mode !== 'custom')) return;
+    document.body.toggleAttribute('data-addon-header', state.addonHeader === true);
+    document.body.toggleAttribute('data-sidebar', state.sidebar === true);
+    document.getElementById('history-btn')?.toggleAttribute('data-dot', state.recap === true);
+    document.body.dataset.scene = state.scene === 'glass' ? 'glass' : 'vinyl';
+    paintUiMode(state.mode);
+}
+function chooseUiMode(mode) {
+    if (document.body.dataset.ui === mode) return;
+    paintUiMode(mode);
+    ipcRenderer.send('set-ui-mode', mode);
+}
+for (const radio of uiRadios) radio.addEventListener('click', () => chooseUiMode(radio.dataset.uiMode));
+uiSwitch?.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    const at = uiRadios.indexOf(document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = uiRadios[(at + 1) % uiRadios.length];
+    next.focus();
+    chooseUiMode(next.dataset.uiMode);
+});
+document.getElementById('add-btn')?.addEventListener('click', () => ipcRenderer.send('open-look'));
+ipcRenderer.on('ui-mode-changed', (_, state) => applyUiState(state));
+
+// Кнопки, которые человек добавил: то же, что пункты левой панели
+for (const [id, action] of [['likes-btn', 'likes'], ['queue-btn', 'queue'], ['history-btn', 'recap']])
+    document.getElementById(id)?.addEventListener('click', () => ipcRenderer.send('sidebar-action', action));
+document.getElementById('settings-btn')?.addEventListener('click', () => ipcRenderer.send('toggle-settings'));
+
 // История (итоги) открыта: «Назад» закрывает её, даже если сайту назад некуда
 ipcRenderer.on('history-state', (_, open) => {
     historyOpen = open === true;
+    document.getElementById('history-btn')?.setAttribute('aria-pressed', String(historyOpen));
     updateNavigationState();
-});
-
-// Крошки «Раздел / Подраздел» присылает main: все части кроме последней приглушены
-ipcRenderer.on('header-crumbs', (_, crumbs) => {
-    if (!Array.isArray(crumbs)) return;
-    const parts = crumbs.filter((part) => typeof part === 'string' && part).slice(0, 4);
-    crumbsNode.textContent = '';
-    parts.forEach((part, index) => {
-        const last = index === parts.length - 1;
-        const node = document.createElement(last ? 'b' : 'span');
-        node.textContent = last ? part : part + ' /';
-        if (last) node.title = part;
-        crumbsNode.append(node);
-    });
-});
-
-// ---- Общее поле: поиск по сайту или волна по описанию ----
-let mode = 'search';
-function setMode(next) {
-    mode = next === 'wave' ? 'wave' : 'search';
-    searchForm.dataset.mode = mode;
-    for (const button of modeButtons) button.setAttribute('aria-checked', String(button.dataset.mode === mode));
-}
-for (const button of modeButtons) {
-    // Фокус остаётся в поле: режим переключается, а набранное не теряется
-    button.addEventListener('mousedown', (event) => event.preventDefault());
-    button.addEventListener('click', () => {
-        setMode(button.dataset.mode);
-        searchInput.focus();
-    });
-}
-searchForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const text = searchInput.value.replace(/\s+/g, ' ').trim();
-    if (!text) return;
-    ipcRenderer.send('header-search', { text, mode });
-    searchInput.blur();
-});
-searchInput.addEventListener('keydown', (event) => {
-    if (event.isComposing) return;
-    // Tab в поле переключает режим, а не уводит фокус на кнопки окна
-    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        event.preventDefault();
-        setMode(mode === 'search' ? 'wave' : 'search');
-    } else if (event.key === 'Escape') {
-        event.preventDefault();
-        searchInput.blur();
-        ipcRenderer.send('header-release');
-    }
-});
-// Ctrl+K отовсюду: main ловит сочетание и просит поле взять фокус
-ipcRenderer.on('focus-search', () => {
-    searchInput.focus();
-    searchInput.select();
 });
 
 // Window control event listeners for Windows
@@ -272,6 +254,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Начальное состояние окна; дальше его присылает главный процесс
     ipcRenderer.invoke('is-maximized').then(setMaximized).catch((error) => console.error('Не удалось узнать состояние окна:', error));
+    ipcRenderer.invoke('get-ui-state').then(applyUiState).catch((error) => console.error('Не удалось узнать вид клиента:', error));
     ipcRenderer.invoke('get-header-texts').then(applyTexts).catch((error) => console.error('Не удалось получить подписи шапки:', error));
 });
 

@@ -20,6 +20,7 @@ export interface LibraryOperations {
     resolve: Operation<HistoryIndex['resolve']>;
     tastePlays: Operation<HistoryIndex['tastePlays']>;
     trackLove: Operation<HistoryIndex['trackLove']>;
+    trackPlays: Operation<HistoryIndex['trackPlays']>;
     profile: Operation<TasteService['profile']>;
     view: Operation<TasteService['view']>;
     setRemoved: Operation<TasteService['setRemoved']>;

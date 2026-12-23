@@ -39,6 +39,14 @@ export function installAudioMonitor(): void {
         isPlaying: false,
         isLiked: false,
     });
+    // Следующий трек знает только волна, и её может не быть
+    function nextTitle(): string {
+        try {
+            return (window as unknown as { __scDeck?: { next?(): { title: string } | null } }).__scDeck?.next?.()?.title ?? '';
+        } catch {
+            return '';
+        }
+    }
     function read(): TrackInfo {
         if (!root?.isConnected) return empty();
         const query = (selector: string): Element | null => root?.querySelector(selector) ?? null;
@@ -55,7 +63,9 @@ export function installAudioMonitor(): void {
         const shown = durationText ? toSeconds(durationText) : 0;
         const pageDuration = shown < 0 ? toSeconds(passedText) - shown : shown;
         const durationSeconds = pageDuration > 0 ? pageDuration : useMedia ? media!.duration : 0;
+        const next = nextTitle();
         return {
+            ...(next ? { nextTitle: next } : {}),
             title:
                 artwork?.getAttribute('aria-label') ||
                 title?.getAttribute('title') ||

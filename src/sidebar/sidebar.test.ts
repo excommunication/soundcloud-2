@@ -37,7 +37,7 @@ it('разметка: настоящие кнопки с подписью, id п
     const ids = [...document.querySelectorAll('[id]')].map((node) => node.id);
     expect(new Set(ids).size).toBe(ids.length);
     const actions = [...document.querySelectorAll('[data-id]')].map((node) => (node as HTMLElement).dataset.id);
-    expect(actions.length).toBeGreaterThanOrEqual(26);
+    expect(actions.length).toBeGreaterThanOrEqual(20);
     for (const id of actions) expect(isSidebarAction(id)).toBe(true);
     for (const lang of ['ru', 'en']) {
         const words = table(lang);
@@ -45,10 +45,10 @@ it('разметка: настоящие кнопки с подписью, id п
     }
     // Порядок пунктов верхней части и подпункты настроек по списку страницы настроек
     const order = [...document.querySelectorAll('.nav > [data-id], .nav > .grp > [data-toggle]')].map((node) => (node as HTMLElement).dataset.id ?? (node as HTMLElement).dataset.toggle);
-    expect(order).toEqual(['wave', 'home', 'feed', 'library', 'queue', 'jam', 'recap', 'appearance', 'settings']);
+    expect(order).toEqual(['wave', 'home', 'feed', 'library', 'queue', 'jam', 'recap', 'settings']);
     const sections = [...document.querySelectorAll('#sub-settings [data-id]')].map((node) => (node as HTMLElement).dataset.id!.slice(9));
     const page = readFileSync(resolve('src/settings/settings.html'), 'utf8');
-    expect(sections).toEqual([...page.matchAll(/<section class="section[^"]*" id="([a-z]+)"/g)].map((match) => match[1]));
+    expect(sections).toEqual([...page.matchAll(/<button data-target="([a-z]+)"/g)].map((match) => match[1]));
 });
 
 it('подсветка пунктов и подпунктов по active, у группы с подсвеченным подпунктом — has-active и раскрытие', async () => {
@@ -68,8 +68,8 @@ it('клик по пункту просит действие у main, свёрт
     const { send } = await open();
     q('[data-id="feed"]').click();
     expect(send).toHaveBeenLastCalledWith('sidebar-action', 'feed');
-    q('[data-id="settings:proxy"]').click();
-    expect(send).toHaveBeenLastCalledWith('sidebar-action', 'settings:proxy');
+    q('[data-id="settings:discord"]').click();
+    expect(send).toHaveBeenLastCalledWith('sidebar-action', 'settings:discord');
     q('#collapse').click();
     expect(send).toHaveBeenLastCalledWith('sidebar-toggle');
     expect(q('#sub-settings').hidden).toBe(true);

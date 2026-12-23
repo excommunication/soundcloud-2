@@ -24,7 +24,7 @@ describe('обработчики левой панели', () => {
     });
     it('действие проходит только по известному id', async () => {
         const { ipc, own, deps } = setup();
-        for (const id of ['wave', 'likes', 'queue', 'jam', 'recap', 'appearance', 'profile', 'notifications', 'settings:wave']) expect(isSidebarAction(id)).toBe(true);
+        for (const id of ['wave', 'likes', 'queue', 'jam', 'recap', 'settings:appearance', 'profile', 'notifications', 'settings:wave']) expect(isSidebarAction(id)).toBe(true);
         for (const id of ['settings:', 'settings:нет', '__proto__', 'constructor', 'https://evil.example', 42, null]) expect(isSidebarAction(id)).toBe(false);
         await ipc.send('sidebar-action', own, 'https://evil.example');
         await ipc.send('sidebar-action', own, { id: 'wave' });

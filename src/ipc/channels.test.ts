@@ -13,21 +13,21 @@ import { registerWindowIpc } from './windowIpc';
 
 // Каналы, которые main.ts регистрировал до разреза по темам (bc01cad): ни один не должен потеряться или задвоиться
 const LISTENERS = [
-    'add-account', 'apply-changes', 'cancel-refresh', 'close-window', 'logout-account', 'maximize-window', 'minimize-window', 'navigate-back', 'navigate-forward', 'open-settings',
-    'refresh-page', 'setting-changed', 'soundcloud:beat-amount', 'soundcloud:effects-mode', 'soundcloud:early-blocks', 'soundcloud:island-beat', 'soundcloud:open-history', 'soundcloud:playback', 'soundcloud:player-area',
+    'add-account', 'apply-changes', 'cancel-refresh', 'close-window', 'logout-account', 'maximize-window', 'minimize-window', 'navigate-back', 'navigate-forward', 'open-look', 'open-settings',
+    'refresh-page', 'set-ui-mode', 'setting-changed', 'soundcloud:beat-amount', 'soundcloud:command', 'soundcloud:effects-mode', 'soundcloud:early-blocks', 'soundcloud:open-history', 'soundcloud:playback', 'soundcloud:player-area',
     'soundcloud:profile-update', 'soundcloud:seek-back', 'soundcloud:site-state', 'soundcloud:site-translation', 'soundcloud:track-meta', 'soundcloud:track-update', 'soundcloud:wave-crossfade', 'soundcloud:wave-empty', 'soundcloud:wave-filtered',
     'soundcloud:wave-journal:add', 'soundcloud:wave-signals:add', 'switch-account', 'title-bar-double-click', 'toggle-settings',
     'update-screen-action', 'update-screen-later',
     // Шапка: общее поле и возврат фокуса; левая панель
-    'header-search', 'header-release', 'sidebar-action', 'sidebar-expand', 'sidebar-peek', 'sidebar-peek-end', 'sidebar-toggle',
+    'sidebar-action', 'sidebar-expand', 'sidebar-peek', 'sidebar-peek-end', 'sidebar-toggle',
 ];
 const HANDLERS = [
     'backup-auto', 'backup-folder', 'backup-pick', 'backup-restore', 'backup-save', 'backup-state', 'check-updates', 'export-diagnostics', 'get-accounts',
-    'get-current-track', 'get-header-texts', 'get-minimize-to-tray', 'get-sidebar-state', 'get-sidebar-texts', 'get-translations', 'get-update-state', 'get-wave-exclusions',
+    'get-current-track', 'get-header-texts', 'get-sidebar-state', 'get-sidebar-texts', 'get-ui-state', 'get-update-state', 'get-wave-exclusions',
     'install-update-now', 'is-maximized', 'open-data-folder', 'open-external-url', 'open-release-page', 'remove-wave-exclusion', 'soundcloud:radar:found',
     'soundcloud:radar:channels', 'soundcloud:radar:rebuild', 'soundcloud:radar:state', 'soundcloud:radar:view', 'soundcloud:wave-exclusions:load', 'soundcloud:wave-exclusions:set',
     'soundcloud:wave-journal:load', 'soundcloud:wave-library:heard', 'soundcloud:wave-library:load', 'soundcloud:wave-library:recent', 'soundcloud:wave-library:save', 'soundcloud:wave-shelf:load',
-    'soundcloud:wave-shelf:save', 'soundcloud:wave-taste',
+    'soundcloud:wave-shelf:save', 'soundcloud:wave-taste', 'soundcloud:track-plays',
     ...['loadSession', 'saveSession', 'loadCatalog', 'saveCatalog', 'listMixes', 'saveMix', 'removeMix'].map((method) => 'soundcloud:library:' + method),
     ...['recordUploads', 'uploads', 'recordingLinks', 'setRecordingLink', 'syncStart', 'syncPage', 'syncFinish', 'syncState', 'libraryMembers', 'radarPlan', 'catalogChecked', 'artistResolved']
         .map((method) => 'soundcloud:recommend:' + method),
@@ -51,7 +51,7 @@ describe('каналы обработчиков', () => {
         expect([...ipc.listeners.keys()].sort()).toEqual([...LISTENERS].sort());
         expect([...ipc.handlers.keys()].sort()).toEqual([...HANDLERS].sort());
         expect([...ipc.listeners.values()].every((list) => list.length === 1)).toBe(true);
-        // 98: левая панель и общее поле шапки добавили 9 каналов, кнопки шапки (лайки, очередь, история, меню оформления, кнопки навигации) убрали 5; 94: с soundcloud:island-beat (удары для эквалайзера острова); 89: 88 с update-screen-action (2.9.0) и show-appearance-menu (меню режимов оформления)
+        // 99: без старых каналов (get-translations, get-minimize-to-tray, soundcloud:island-beat) и вид клиента (get-ui-state, set-ui-mode, open-look), строка Ctrl+K (soundcloud:command), сторона Б пластинки (soundcloud:track-plays)
         expect(LISTENERS.length + HANDLERS.length).toBe(99);
     });
 });

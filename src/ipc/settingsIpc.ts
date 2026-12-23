@@ -76,45 +76,4 @@ export function registerSettingsIpc(ipc: IpcRegistry, deps: SettingsIpcDeps): vo
         if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
         return { track: deps.playback.info, ...deps.presence().preview() };
     });
-
-    ipc.handle('get-translations', (event) => {
-        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
-
-        return {
-            client: deps.translate('client'),
-            adBlocker: deps.translate('adBlocker'),
-            enableAdBlocker: deps.translate('enableAdBlocker'),
-            changesAppRestart: deps.translate('changesAppRestart'),
-            proxy: deps.translate('proxy'),
-            proxyHost: deps.translate('proxyHost'),
-            proxyPort: deps.translate('proxyPort'),
-            enableProxy: deps.translate('enableProxy'),
-            webhooks: deps.translate('webhooks'),
-            discord: deps.translate('discord'),
-            enableWebhooks: deps.translate('enableWebhooks'),
-            webhookUrl: deps.translate('webhookUrl'),
-            webhookTrigger: deps.translate('webhookTrigger'),
-            webhookDescription: deps.translate('webhookDescription'),
-            showWebhookExample: deps.translate('showWebhookExample'),
-            enableRichPresence: deps.translate('enableRichPresence'),
-            displaySmallIcon: deps.translate('displaySmallIcon'),
-            displayButtons: deps.translate('displayButtons'),
-            useArtistInStatusLine: deps.translate('useArtistInStatusLine'),
-            enableRichPresencePreview: deps.translate('enableRichPresencePreview'),
-            richPresencePreview: deps.translate('richPresencePreview'),
-            richPresencePreviewDescription: deps.translate('richPresencePreviewDescription'),
-            applyChanges: deps.translate('applyChanges'),
-            minimizeToTray: deps.translate('minimizeToTray'),
-            enableNavigationControls: deps.translate('enableNavigationControls'),
-            enableTrackParser: deps.translate('enableTrackParser'),
-            trackParserDescription: deps.translate('trackParserDescription'),
-            pressF1ToOpenSettings: deps.translate('pressF1ToOpenSettings'),
-            closeSettings: deps.translate('closeSettings'),
-            noActivityToShow: deps.translate('noActivityToShow'),
-            richPresencePreviewTitle: deps.translate('richPresencePreviewTitle'),
-            hidePromotions: deps.translate('hidePromotions'),
-            hideEventsNearYou: deps.translate('hideEventsNearYou'),
-            hideArtistUpsells: deps.translate('hideArtistUpsells'),
-        };
-    });
 }

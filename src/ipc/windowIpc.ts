@@ -1,6 +1,18 @@
-// Окно и шапка: свернуть, развернуть, закрыть, «Назад», «Вперёд», обновление страницы, подсказки шапки и общий поиск
+// Окно и шапка: свернуть, развернуть, закрыть, «Назад», «Вперёд», обновление страницы, подсказки шапки и вид клиента
 import type { BrowserWindow } from 'electron';
 import type { IpcRegistry, MessageTarget, SenderCheck, Settings } from './ipcTypes';
+import { isUiMode, type UiMode, type UiScene } from '../services/uiMode';
+
+export interface UiState {
+    mode: UiMode;
+    scene: UiScene;
+    addonHeader: boolean;
+    addonIsland: boolean;
+    /** Левая панель на экране: без неё разделы показывает сама страница настроек */
+    sidebar: boolean;
+    /** Итоги недели готовы, а их ещё не открывали: точка на кнопке истории */
+    recap: boolean;
+}
 
 export interface WindowIpcDeps {
     trustedLocal: SenderCheck;
@@ -11,10 +23,11 @@ export interface WindowIpcDeps {
     header(): MessageTarget | null;
     navigateBack(): void;
     headerTexts(): Record<string, string>;
-    /** Общее поле шапки: поиск по сайту или волна по описанию */
-    search(text: string, mode: 'search' | 'wave'): void;
-    /** Esc в поле шапки: фокус возвращается странице сайта */
-    releaseFocus(): void;
+    /** Вид клиента для переключателя в шапке */
+    uiState(): UiState;
+    setUiMode(mode: UiMode): void;
+    /** Настройки сразу на разделе «Вид» */
+    openLook(): void;
 }
 
 export function registerWindowIpc(ipc: IpcRegistry, deps: WindowIpcDeps): void {
@@ -101,17 +114,20 @@ export function registerWindowIpc(ipc: IpcRegistry, deps: WindowIpcDeps): void {
         }
     });
 
-    // Enter в общем поле шапки: текст и режим приходят со страницы, поэтому проверяются
-    ipc.on('header-search', (event, payload: unknown) => {
-        if (!isTrustedLocalSender(event)) return;
-        const { text, mode } = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
-        if (typeof text !== 'string' || (mode !== 'search' && mode !== 'wave')) return;
-        const clean = text.replace(/\s+/g, ' ').trim().slice(0, 300);
-        if (clean) deps.search(clean, mode);
+    // Переключатель «Default | Deluxe» и кнопка «плюс»
+    ipc.on('set-ui-mode', (event, mode: unknown) => {
+        if (!isTrustedLocalSender(event) || !isUiMode(mode)) return;
+        deps.setUiMode(mode);
     });
 
-    ipc.on('header-release', (event) => {
-        if (isTrustedLocalSender(event)) deps.releaseFocus();
+    ipc.on('open-look', (event) => {
+        if (!isTrustedLocalSender(event)) return;
+        deps.openLook();
+    });
+
+    ipc.handle('get-ui-state', (event) => {
+        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
+        return deps.uiState();
     });
 
     // Подсказки кнопок шапки на языке приложения
@@ -125,11 +141,5 @@ export function registerWindowIpc(ipc: IpcRegistry, deps: WindowIpcDeps): void {
         if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
         const mainWindow = deps.window();
         return mainWindow ? mainWindow.isMaximized() : false;
-    });
-
-    // Handle minimize to tray setting
-    ipc.handle('get-minimize-to-tray', (event) => {
-        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
-        return store.get('minimizeToTray', true);
     });
 }

@@ -16,8 +16,9 @@ function setup(settings: Record<string, unknown> = {}, canGoForward = true) {
         header: () => header,
         navigateBack: vi.fn(),
         headerTexts: () => ({ headerBack: 'Назад' }),
-        search: vi.fn(),
-        releaseFocus: vi.fn(),
+        uiState: () => ({ mode: 'default', scene: 'vinyl', addonHeader: false, addonIsland: false, sidebar: false, recap: false }),
+        setUiMode: vi.fn(),
+        openLook: vi.fn(),
     };
     registerWindowIpc(ipc, deps);
     return { ipc, own, window, page, header, deps };
@@ -30,7 +31,7 @@ describe('обработчики окна', () => {
         for (const channel of ['minimize-window', 'maximize-window', 'title-bar-double-click', 'close-window', 'navigate-back', 'navigate-forward', 'refresh-page', 'cancel-refresh'])
             await ipc.send(channel, stranger);
         expect([window.hide, window.minimize, window.maximize, window.close, page.reload, page.stop, page.navigationHistory.goForward, deps.navigateBack].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
-        for (const channel of ['get-header-texts', 'is-maximized', 'get-minimize-to-tray'])
+        for (const channel of ['get-header-texts', 'is-maximized'])
             await expect(ipc.invoke(channel, stranger)).rejects.toThrow('Недопустимый отправитель IPC');
     });
     it('свернуть и закрыть уводят в трей по настройке, иначе сворачивают и закрывают окно', async () => {
@@ -65,25 +66,22 @@ describe('обработчики окна', () => {
         await blocked.ipc.send('navigate-forward', blocked.own);
         expect(blocked.page.navigationHistory.goForward).not.toHaveBeenCalled();
         const { ipc, own } = setup();
-        await expect(ipc.invoke('get-minimize-to-tray', own)).resolves.toBe(true);
         await expect(ipc.invoke('get-header-texts', own)).resolves.toEqual({ headerBack: 'Назад' });
     });
 
-    it('поиск из шапки принимает только свой текст и известный режим, пробелы схлопываются, длина ограничена', async () => {
+    it('переключатель вида и «плюс»: только своя шапка и только известный вид', async () => {
         const { ipc, own, deps } = setup();
-        await ipc.send('header-search', fakeEvent(), { text: 'фонк', mode: 'search' });
-        await ipc.send('header-search', own, { text: 'фонк', mode: 'other' });
-        await ipc.send('header-search', own, { text: 42, mode: 'search' });
-        await ipc.send('header-search', own, { text: '   ', mode: 'wave' });
-        await ipc.send('header-search', own, 'фонк');
-        expect(deps.search).not.toHaveBeenCalled();
-        await ipc.send('header-search', own, { text: '  фонк   в зал ', mode: 'wave' });
-        expect(deps.search).toHaveBeenCalledWith('фонк в зал', 'wave');
-        await ipc.send('header-search', own, { text: 'x'.repeat(500), mode: 'search' });
-        expect(vi.mocked(deps.search).mock.calls[1][0]).toHaveLength(300);
-        await ipc.send('header-release', fakeEvent());
-        expect(deps.releaseFocus).not.toHaveBeenCalled();
-        await ipc.send('header-release', own);
-        expect(deps.releaseFocus).toHaveBeenCalledOnce();
+        const stranger = fakeEvent();
+        await ipc.send('set-ui-mode', stranger, 'custom');
+        await ipc.send('set-ui-mode', own, 'fancy');
+        await ipc.send('open-look', stranger);
+        expect(deps.setUiMode).not.toHaveBeenCalled();
+        expect(deps.openLook).not.toHaveBeenCalled();
+        await ipc.send('set-ui-mode', own, 'custom');
+        await ipc.send('open-look', own);
+        expect(deps.setUiMode).toHaveBeenCalledWith('custom');
+        expect(deps.openLook).toHaveBeenCalledOnce();
+        await expect(ipc.invoke('get-ui-state', own)).resolves.toMatchObject({ mode: 'default', sidebar: false });
+        await expect(ipc.invoke('get-ui-state', stranger)).rejects.toThrow('Недопустимый отправитель IPC');
     });
 });

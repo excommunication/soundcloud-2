@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { CLIP_FONT } from './clipFont';
-import { clipArtwork, clipBarLevels, clipBassLevel, clipCrop, clipLineAt, clipOutputSize, clipPseudoWave, clipRecordMime, clipRecordFormats, clipFailReason, clipNextStyle, clipSeekStep, clipSimpleText, clipTime, clipVolumeIcon, clipVolumeStep, verticalFrame } from './clip';
+import { clipArtwork, clipBarLevels, clipBassLevel, clipCrop, clipLineAt, clipOutputSize, clipPseudoWave, clipRecordMime, clipRecordFormats, clipFailReason, clipNextStyle, clipSeekStep, clipSimpleText, clipTime, clipVolumeIcon, clipVolumeStep, installClip, verticalFrame } from './clip';
 
 describe('режим «Для роликов»', () => {
     it('кадр 9:16 во всю высоту, в узком окне во всю ширину', () => {
@@ -123,5 +124,33 @@ describe('режим «Для роликов»', () => {
             expect(clipSimpleText(false, mode, true)).toBe(true);
             expect(clipSimpleText(true, mode, true)).toBe(true);
         }
+    });
+});
+
+describe('вид «Винил»', () => {
+    const core = { lang: 'ru' as const, now: () => ({ id: 1, title: 'Т', artist: 'А', art: '', progress: 0, positionMs: 0, durationMs: 1000, playing: false, lyrics: null }), togglePlay: () => undefined, seek: () => undefined, volume: () => 1, setVolume: () => undefined, toggleMute: () => undefined, liked: () => null, toggleLike: () => undefined, disposed: () => false };
+    const press = (key: string): void => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    };
+
+    it('по умолчанию выключен, D (и «в») включает и выключает, выбор помнится', () => {
+        localStorage.clear();
+        const clip = installClip(core);
+        clip.open();
+        const layer = document.querySelector('.scc')!;
+        const button = layer.querySelector('.scc-tools [data-clip="vinyl"]')!;
+        expect(layer.classList.contains('vinyl')).toBe(false);
+        expect(layer.querySelector('.scc-disc')).toBeNull();
+        press('d');
+        expect(layer.querySelectorAll('.scc-art>.scc-disc,.scc-art>.scc-sleeve')).toHaveLength(2);
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        expect(localStorage.getItem('sc2-clip-vinyl')).toBe('on');
+        clip.close();
+        clip.open();
+        expect(document.querySelectorAll('.scc .scc-disc')).toHaveLength(1);
+        press('в');
+        expect(document.querySelector('.scc .scc-disc')).toBeNull();
+        expect(localStorage.getItem('sc2-clip-vinyl')).toBe('off');
+        clip.dispose();
     });
 });

@@ -42,7 +42,7 @@ function setGroup(group, open) {
     const sub = $('.sub', wrap);
     const was = !sub.hidden;
     sub.hidden = !open;
-    // Раскрытая группа целиком в поле зрения: у «Настроек» 13 разделов, и низ уходил под край списка
+    // Раскрытая группа целиком в поле зрения:  низ уходил под край списка
     if (open && !was) window.requestAnimationFrame(() => ($('.si.on', wrap) || sub).scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
 }
 // Тени у краёв списка, только когда за краем есть пункты
@@ -60,6 +60,7 @@ if (navList && window.MutationObserver) new window.MutationObserver(() => window
 // Подсветка сменилась (человек перешёл на другую страницу): группа с подсвеченным подпунктом раскрывается
 let openActive = false;
 function render() {
+    document.body.toggleAttribute('data-black', state.black === true);
     document.body.classList.toggle('collapsed', state.collapsed);
     const collapse = $('#collapse');
     collapse.setAttribute('aria-expanded', String(!state.collapsed));

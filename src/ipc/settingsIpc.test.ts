@@ -34,7 +34,7 @@ describe('обработчики настроек', () => {
         const stranger = fakeEvent();
         for (const channel of ['toggle-settings', 'open-settings']) await ipc.send(channel, stranger, 'wave');
         await ipc.send('setting-changed', stranger, { key: 'fullShuffle', value: false });
-        for (const channel of ['open-external-url', 'export-diagnostics', 'get-current-track', 'get-translations'])
+        for (const channel of ['open-external-url', 'export-diagnostics', 'get-current-track'])
             await expect(ipc.invoke(channel, stranger, 'https://soundcloud.com')).rejects.toThrow('Недопустимый отправитель IPC');
         expect([settings.toggle, settings.open, deps.applySettingChange, deps.openExternal].every((fn) => vi.mocked(fn).mock.calls.length === 0)).toBe(true);
     });
@@ -78,6 +78,5 @@ describe('обработчики настроек', () => {
     it('трек для предпросмотра и переводы F1 собираются на языке приложения', async () => {
         const { ipc, own } = setup();
         await expect(ipc.invoke('get-current-track', own)).resolves.toMatchObject({ track: { title: 'Песня' }, details: 'карточка' });
-        await expect(ipc.invoke('get-translations', own)).resolves.toMatchObject({ client: 'перевод:client', applyChanges: 'перевод:applyChanges' });
     });
 });

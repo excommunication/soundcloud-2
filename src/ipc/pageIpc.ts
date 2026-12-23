@@ -25,6 +25,10 @@ export interface PlaybackState {
     lastProgressAt: number;
 }
 
+/** Команды клиента, которые страница может попросить из строки Ctrl+K */
+export const PAGE_COMMANDS = ['settings', 'history', 'jam', 'kolkhoz', 'look-default', 'look-custom', 'island', 'updates'] as const;
+export type PageCommand = (typeof PAGE_COMMANDS)[number];
+
 export interface PageIpcDeps {
     trustedSite: SenderCheck;
     store: Settings;
@@ -41,10 +45,10 @@ export interface PageIpcDeps {
     webhooks(): Pick<WebhookService, 'updateTrackInfo'>;
     /** Сохранить силу бита 0..100 в оформлении и применить */
     setBeat(value: number): void;
-    /** Удар в играющем треке (сила 0..1) для эквалайзера острова; приходит только пока остров просит биты */
-    islandBeat(strength: number): void;
     /** Режим эффектов (полные, облегчённо, супер лайт, без эффектов) из меню кнопки эффектов в плеере */
     setEffectsMode(mode: EffectsMode): void;
+    /** Команда из строки Ctrl+K */
+    command(name: PageCommand): void;
     /** Предпросмотр карточки Discord в F1 */
     previewPresence(): void;
     /** Кнопки, заголовок и подсказка миниатюры на панели задач Windows */
@@ -95,15 +99,15 @@ export function registerPageIpc(ipc: IpcRegistry, deps: PageIpcDeps): void {
     ipc.on('soundcloud:beat-amount', (event, value: unknown) => {
         if (isTrustedSoundCloudSender(event) && typeof value === 'number' && Number.isFinite(value)) deps.setBeat(Math.max(0, Math.min(100, Math.round(value))));
     });
-    // Удары для эквалайзера острова: страница шлёт их только пока main включил флаг, сила 0..1
-    ipc.removeAllListeners('soundcloud:island-beat');
-    ipc.on('soundcloud:island-beat', (event, strength: unknown) => {
-        if (isTrustedSoundCloudSender(event) && typeof strength === 'number' && Number.isFinite(strength)) deps.islandBeat(Math.max(0, Math.min(1, strength)));
-    });
     // Режим эффектов из меню той же кнопки: тот же путь, что у меню палитры в шапке; принимается только известное значение
     ipc.removeAllListeners('soundcloud:effects-mode');
     ipc.on('soundcloud:effects-mode', (event, mode: unknown) => {
         if (isTrustedSoundCloudSender(event) && isEffectsMode(mode)) deps.setEffectsMode(mode);
+    });
+    ipc.removeAllListeners('soundcloud:command');
+    ipc.on('soundcloud:command', (event, name: unknown) => {
+        const known = PAGE_COMMANDS.find((command) => command === name);
+        if (known && isTrustedSoundCloudSender(event)) deps.command(known);
     });
     ipc.removeAllListeners('soundcloud:open-history');
     ipc.on('soundcloud:open-history', (event) => {

@@ -477,6 +477,10 @@ it('П11: любовь к трекам: дослушано по покрытию
     expect(index.trackLove(USER, T0 + 2 * HOUR).map((entry) => entry.id)).toEqual([33]);
     expect(index.trackLove(USER, T0 - DAY, 1)).toHaveLength(1);
     expect(index.trackLove('x', T0)).toEqual([]);
+    // Сторона Б пластинки: дослушанное вместе с повтором по кругу, пропуск не в счёт
+    expect(index.trackPlays(USER, 31)).toEqual({ count: 4, firstAt: T0 });
+    expect(index.trackPlays(USER, 33)).toEqual({ count: 0, firstAt: T0 + 3 * HOUR });
+    expect(index.trackPlays('x', 31)).toEqual({ count: 0, firstAt: 0 });
 });
 
 it('круги повтора в замер не идут, смена с порога идёт ранним пропуском, но история и счётчики её не показывают', () => {

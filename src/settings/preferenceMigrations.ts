@@ -2,6 +2,7 @@ import { HOME_BLOCK_KEYS, homeBlockDefaults } from '../services/homeBlocks';
 import { isGpuCompatibilityMode } from '../services/gpuProcessMode';
 import { isEffectsMode, EFFECTS_MODE_DEFAULT } from '../services/effectsMode';
 import { DEFAULT_RADAR_SCHEDULE, isTimeZone, systemTimeZone } from '../services/radarSchedule';
+import { isUiMode, isUiScene, UI_SCENE_DEFAULT } from '../services/uiMode';
 
 interface PreferenceStore {
     get(key: string): unknown;
@@ -12,6 +13,10 @@ interface PreferenceStore {
 // поэтому выбор от умолчания не отличить. Блокировка включается один раз, дальше выбор за человеком.
 // Раскладка главной из 0.6.0 (волна и лайки справа) применяется так же, один раз
 export function applyPreferenceMigrations(store: PreferenceStore): void {
+    // Вид клиента. Проверяется первым, пока перенос раскладки ниже не поставил homeLayoutApplied: по этой отметке
+    // прежний профиль (остаётся в выразительном Deluxe) отличается от новой установки (чистый Default)
+    if (!isUiMode(store.get('uiMode'))) store.set('uiMode', store.get('homeLayoutApplied') === true ? 'custom' : 'default');
+    if (!isUiScene(store.get('uiScene'))) store.set('uiScene', UI_SCENE_DEFAULT);
     if (!isGpuCompatibilityMode(store.get('gpuCompatibilityMode'))) {
         // В тестовой версии false записывалось как умолчание. Новый явный выбор off больше не меняется.
         store.set('gpuCompatibilityMode', store.get('gpuCompatibility') === true ? 'on' : 'auto');

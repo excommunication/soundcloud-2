@@ -2,17 +2,17 @@ import { WebContentsView, type BrowserWindow } from 'electron';
 import { join } from 'path';
 import { trustLocalFile } from '../trustedViews';
 
-/** Самая короткая заставка: если сайт готов раньше, сборка логотипа доигрывается ускоренно */
-export const INTRO_MIN_MS = 900;
+/** Самая короткая заставка: пластинка успевает выехать, экран не мигает */
+export const INTRO_MIN_MS = 700;
 /** Сайт так и не загрузился: заставка уходит сама */
 export const INTRO_MAX_MS = 9000;
-/** Сколько идёт растворение логотипа и раскрытие клиента */
-export const INTRO_OUT_MS = 1500;
+/** Сколько гаснет экран заставки (intro.css, 0,28 с) с запасом на кадр */
+export const INTRO_OUT_MS = 340;
 /** Крайний срок после ухода заставки: что бы ни случилось, вид заставки к этому времени снят и клиент доступен */
 export const INTRO_HARD_MS = 3000;
 
-// Заставка поверх всего окна при запуске (шапка тоже под ней): логотип собирается, пока грузится сайт, потом его
-// подбрасывает, он взрывается и круг взрыва открывает клиент
+// Заставка поверх всего окна при запуске (шапка тоже под ней): пластинка выезжает из конверта и крутится, пока
+// грузится сайт, потом экран гаснет и открывает клиент
 export class IntroScreen {
     private view: WebContentsView | null;
     private readonly started = Date.now();
@@ -35,7 +35,7 @@ export class IntroScreen {
             },
         });
         // Непрозрачный фон с первого кадра: прозрачный вид до загрузки страницы показывал белые шапку и сайт под собой
-        view.setBackgroundColor('#070a12');
+        view.setBackgroundColor('#000000');
         const file = join(__dirname, 'intro.html');
         trustLocalFile(view.webContents, file);
         view.webContents.on('did-finish-load', () => {
@@ -68,7 +68,7 @@ export class IntroScreen {
         const { width, height } = this.window.getContentBounds();
         this.view.setBounds({ x: 0, y: 0, width, height });
     }
-    /** Сайт готов: заставка доигрывает сборку и уходит взрывом */
+    /** Сайт готов: заставка гаснет */
     public finish(): void {
         if (this.leaving || !this.view) return;
         this.leaving = true;
@@ -85,7 +85,7 @@ export class IntroScreen {
         const view = this.view;
         if (!view || view.webContents.isDestroyed()) return this.close();
         this.raise();
-        // Взрыв открывает клиент: с этого момента вид прозрачный, тёмный фон рисует сама страница
+        // С этого момента вид прозрачный, чёрный фон рисует и гасит сама страница
         view.setBackgroundColor('#00000000');
         void view.webContents.executeJavaScript('window.introGo && window.introGo()').catch(() => undefined);
         setTimeout(() => this.close(), INTRO_OUT_MS);

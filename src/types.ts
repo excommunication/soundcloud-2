@@ -22,6 +22,8 @@ export interface TrackInfo {
     isLiked: boolean;
     /** Включён ли повтор одного трека */
     isRepeat?: boolean;
+    /** Название следующего трека в очереди, если он известен */
+    nextTitle?: string;
     /** SoundCloud URL of the track */
     url: string;
     /** SoundCloud URL of the artist profile */

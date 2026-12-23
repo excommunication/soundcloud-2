@@ -45,25 +45,109 @@ async function initializeSettings() {
         if (element) element.style.display = initial[setting] ? 'block' : 'none';
     }
 
-    // Разделы: список живёт в левой панели приложения, здесь виден один раздел. Какой, говорит main (settings-section)
+    // Раздел открывают левая панель (settings-section от main) и список на самой странице, когда панели нет.
+    // Вкладка показывает свой раздел и части с data-tab: редкое лежит под ним в раскрывающихся блоках
+    const navButtons = [...document.querySelectorAll('.nav-list button')];
     const sections = [...document.querySelectorAll('.section')];
-    function showSection(id) {
-        if (!sections.some((section) => section.id === id)) return;
-        for (const section of sections) {
-            const active = section.id === id;
-            section.hidden = !active;
-            section.classList.toggle('active', active);
-        }
-        const body = document.querySelector('.page-body');
-        if (body) body.scrollTop = 0;
+    const tabOf = (section) => section.dataset.tab || section.id;
+    function showTab(tab) {
+        const same = navOf(tab)?.getAttribute('aria-current') === 'true';
+        for (const button of navButtons) button.setAttribute('aria-current', String(button.dataset.target === tab));
+        for (const section of sections) section.hidden = tabOf(section) !== tab || (uiMode === 'default' && CUSTOM_ONLY.includes(section.id));
+        // Обновления клиента нужны только на своей вкладке
+        document.querySelector('.page-foot').hidden = tab !== 'general';
+        // Та же вкладка перерисовалась (щёлкнули выключатель, ответил main): страница остаётся, где была
+        if (!same) document.querySelector('.page-body').scrollTop = 0;
     }
-    // Кнопки-ссылки на другой раздел (например «Оформление» → «Оптимизация»): страница переключается сразу, левая панель узнаёт от main
-    for (const link of document.querySelectorAll('[data-goto]')) {
-        link.addEventListener('click', () => {
-            showSection(link.dataset.goto);
-            window.settingsAPI.send('open-settings', link.dataset.goto);
+    /** Нужной вкладки в этом виде нет: открывается «Вид», и main узнаёт об этом, иначе панель подсветит не то */
+    function fallBack() {
+        showTab('look');
+        window.settingsAPI.send('open-settings', 'look');
+    }
+    /** Открыть раздел по id: часть вкладки ещё и раскрывается. Недоступный в этом виде раздел открывает «Вид» */
+    function openSection(id) {
+        const section = sections.find((item) => item.id === id);
+        if (!section) return;
+        const button = navOf(tabOf(section));
+        if (!button || button.hidden) return fallBack();
+        showTab(tabOf(section));
+        if (section.hidden || !section.dataset.tab) return;
+        const fold = section.querySelector('details.part');
+        if (fold) fold.open = true;
+        section.scrollIntoView?.({ block: 'start' });
+    }
+    for (const button of navButtons) 
+        button.addEventListener('click', () => {
+            showTab(button.dataset.target);
+            window.settingsAPI.send('open-settings', button.dataset.target);
         });
+    // Вид клиента: карточки «Default | Deluxe», сцена Deluxe и добавки Default. Фон с цветами и полки главной действуют
+    // только в Deluxe, поэтому в Default этих частей нет
+    const CUSTOM_ONLY = ['appearance', 'home'];
+    let uiMode = initial.uiMode === 'custom' ? 'custom' : 'default';
+    let uiScene = initial.uiScene === 'glass' ? 'glass' : 'vinyl';
+    const navOf = (target) => navButtons.find((button) => button.dataset.target === target);
+    function paintLook() {
+        for (const [id, value] of [['uiModeCards', uiMode], ['uiSceneCards', uiScene]]) {
+            for (const card of document.querySelectorAll('#' + id + ' [role="radio"]')) {
+                const on = card.dataset.value === value;
+                card.setAttribute('aria-checked', String(on));
+                card.tabIndex = on ? 0 : -1;
+            }
+        }
+        document.body.dataset.ui = uiMode;
+        document.getElementById('lookScene').hidden = uiMode !== 'custom';
+        document.getElementById('lookAddons').hidden = uiMode !== 'default';
+        document.getElementById('vinylIdleRow').hidden = uiScene !== 'vinyl';
+        // Остров в Default добавляют здесь, его вкладка с видом и местом появляется вместе с ним
+        const islandNav = navOf('island');
+        islandNav.hidden = uiMode === 'default' && !document.getElementById('addonIsland').checked;
+        const current = navButtons.find((button) => button.getAttribute('aria-current') === 'true');
+        if (!current || current.hidden) fallBack();
+        else showTab(current.dataset.target);
+        // В Default волну и остров добавляют на этой вкладке, а звука лайка и режима эффектов там нет
+        for (const id of ['islandEnabledRow', 'homeWaveRow', 'likeSoundRow', 'effectsModeRow']) document.getElementById(id).hidden = uiMode === 'default';
+        document.getElementById('addonIslandRow').hidden = initial.islandAvailable === false;
     }
+    document.getElementById('uiModeCards').addEventListener('click', (event) => {
+        const card = event.target.closest('[role="radio"]');
+        if (!card || card.dataset.value === uiMode) return;
+        uiMode = card.dataset.value;
+        paintLook();
+        window.settingsAPI.send('setting-changed', { key: 'uiMode', value: uiMode });
+    });
+    document.getElementById('uiSceneCards').addEventListener('click', (event) => {
+        const card = event.target.closest('[role="radio"]');
+        if (!card || card.dataset.value === uiScene) return;
+        uiScene = card.dataset.value;
+        paintLook();
+        window.settingsAPI.send('setting-changed', { key: 'uiScene', value: uiScene });
+    });
+    document.getElementById('vinylIdle').addEventListener('change', (event) => window.settingsAPI.send('setting-changed', { key: 'vinylIdle', value: event.target.checked }));
+    for (const input of document.querySelectorAll('#look input[id^="addon"]'))
+        input.addEventListener('change', () => {
+            paintLook();
+            window.settingsAPI.send('setting-changed', { key: input.id, value: input.checked });
+        });
+    // Вид переключили из шапки при открытой панели
+    window.settingsAPI.on('ui-mode-changed', (state) => {
+        if (state?.mode !== 'default' && state?.mode !== 'custom') return;
+        uiMode = state.mode;
+        if (typeof state.sidebar === 'boolean') document.body.classList.toggle('has-sidebar', state.sidebar);
+        if (typeof state.addonIsland === 'boolean') document.getElementById('addonIsland').checked = state.addonIsland;
+        paintLook();
+        renderIsland();
+    });
+    document.body.classList.toggle('has-sidebar', initial.addonSidebar === true);
+    paintLook();
+
+    // Включённые прокси или вебхук легко забыть, поэтому у их раздела точка
+    function updateAdvancedMarker() {
+        document.getElementById('proxyNav').classList.toggle('has-active', document.getElementById('proxyEnabled').checked);
+        document.getElementById('advancedNav').classList.toggle('has-active', document.getElementById('webhookEnabled').checked);
+        document.getElementById('clientNav').classList.toggle('has-active', !!document.querySelector('#proxyEnabled:checked, #webhookEnabled:checked'));
+    }
+    updateAdvancedMarker();
 
     // Прокси, блокировке рекламы и языку сайта нужна перезагрузка страницы, остальное применяется сразу
     const networkNotice = document.getElementById('networkNotice');
@@ -460,8 +544,12 @@ async function initializeSettings() {
     document.getElementById('fullShuffle')?.addEventListener('change', (e) => {
         ipcRenderer.send('setting-changed', { key: 'fullShuffle', value: e.target.checked });
     });
+    // Длина нужна только включённому переходу
+    const paintCrossfade = () => { document.getElementById('crossfadeRow').hidden = !document.getElementById('crossfade').checked; };
+    paintCrossfade();
     for (const key of ['quietEdges', 'crossfade']) {
         document.getElementById(key)?.addEventListener('change', (e) => {
+            paintCrossfade();
             ipcRenderer.send('setting-changed', { key, value: e.target.checked });
         });
     }
@@ -482,6 +570,8 @@ async function initializeSettings() {
     const islandInputs = [...document.querySelectorAll('[data-island]')];
     let island = { ...(initial.island || {}) };
     function renderIsland() {
+        // В Default вкладка видна, только когда остров добавлен: сохранённый выключатель Deluxe поля не гасит
+        const islandOn = uiMode === 'default' || island.enabled === true;
         for (const input of islandInputs) {
             const value = island[input.dataset.island];
             if (input.type === 'checkbox') input.checked = value === true;
@@ -490,14 +580,16 @@ async function initializeSettings() {
         document.getElementById('islandOffsetOut').textContent = (island.offset ?? 0) + ' px';
         document.getElementById('islandColorRow').hidden = island.look !== 'color' && island.look !== 'gradient';
         document.getElementById('islandColor2Row').hidden = island.look !== 'gradient';
-        document.getElementById('islandOpacityRow').hidden = island.look === 'glass' || island.look === undefined;
         document.getElementById('islandOpacityOut').textContent = Math.round((island.opacity ?? 1) * 100) + ' %';
         const available = initial.islandAvailable !== false;
         document.getElementById('islandUnavailable').hidden = available;
-        for (const input of islandInputs) input.disabled = !available || (input.dataset.island !== 'enabled' && island.enabled !== true);
-        document.getElementById('islandFields').classList.toggle('off', !available || island.enabled !== true);
+        for (const input of islandInputs) input.disabled = !available || (input.dataset.island !== 'enabled' && !islandOn);
+        document.getElementById('islandFields').classList.toggle('off', !available || !islandOn);
+        // Текст песни есть только у плашки с большой обложкой
+        document.getElementById('islandShowLyricsRow').hidden = island.layout !== 'cover';
+        document.getElementById('islandLyricsRow').hidden = island.layout !== 'cover' || island.showLyrics === false;
         document.getElementById('islandPlaced').hidden = !island.place;
-        document.getElementById('islandReset').disabled = !available || island.enabled !== true;
+        document.getElementById('islandReset').disabled = !available || !islandOn;
     }
     document.getElementById('islandReset').addEventListener('click', () => {
         island = { ...island, place: null };
@@ -825,7 +917,7 @@ async function initializeSettings() {
         console.warn('Итог восстановления не прочитан:', error);
     }
     if (backupDone && typeof backupDone === 'object') {
-        showSection('backup');
+        openSection('backup');
         backupStatus.textContent = tr('Восстановлено') + ': ' + tr('прослушиваний') + ' ' + backupNumber(backupDone.plays) + ', ' + tr('сохранённых очередей') + ' ' + backupNumber(backupDone.mixes) + ', ' +
             tr('выпусков радара') + ' ' + backupNumber(backupDone.editions);
         if (backupDone.reload === true) showNetworkNotice();
@@ -1212,41 +1304,10 @@ async function initializeSettings() {
         updatePreview(preview);
     });
 
-    ipcRenderer.on('update-translations', () => {
-        ipcRenderer.invoke('get-translations').then((translations) => {
-            document.querySelectorAll('[data-i18n]').forEach((element) => {
-                const key = element.getAttribute('data-i18n');
-                if (key && translations[key]) {
-                    if (element.tagName === 'H2' && element.querySelector('svg')) {
-                        const svg = element.querySelector('svg');
-                        element.textContent = translations[key];
-                        if (svg) element.appendChild(svg);
-                    } else {
-                        element.textContent = translations[key];
-                    }
-                }
-            });
-
-            document.querySelectorAll('[data-i18n-placeholder]').forEach((element) => {
-                const key = element.getAttribute('data-i18n-placeholder');
-                if (key && translations[key]) {
-                    element.setAttribute('placeholder', translations[key]);
-                }
-            });
-
-            document.querySelectorAll('[data-i18n-title]').forEach((element) => {
-                const key = element.getAttribute('data-i18n-title');
-                if (key && translations[key]) {
-                    element.setAttribute('title', translations[key]);
-                }
-            });
-        });
-    });
-
     // Оформление: эффект, палитра, ползунки и переключатели собираются в один объект appearance. Изменения видны сразу:
     // main ставит новые стили и переливы на страницу за панелью. Ползунки шлют не чаще раза в 90 мс
     const FX_DEFAULTS = {
-        effect: 'liquid', palette: 'aurum', colors: ['#3a6bff', '#7a3cff', '#00c2ff'], speed: 35, intensity: 60, grain: 22, glass: 55, blur: 22, radius: 14,
+        effect: 'liquid', palette: 'cover', colors: ['#3a6bff', '#7a3cff', '#00c2ff'], speed: 35, intensity: 60, grain: 22, glass: 55, blur: 22, radius: 14,
         quality: 'balanced', calmOnPause: true, parallax: true, hoverMotion: true, beat: 40, likeSound: true, keepFramesUnfocused: false,
     };
     let appearance = { ...FX_DEFAULTS, ...(initial.appearance || {}) };
@@ -1275,13 +1336,13 @@ async function initializeSettings() {
             const input = document.getElementById('fxColor' + (i + 1));
             if (input) input.value = color;
         });
-        for (const input of document.querySelectorAll('#appearance [data-fx]')) {
+        for (const input of document.querySelectorAll('[data-fx]')) {
             const key = input.dataset.fx;
             if (input.type === 'checkbox') input.checked = appearance[key] === true;
             else input.value = String(appearance[key]);
             if (input.type === 'range') {
                 input.style.setProperty('--fill', ((Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min))) * 100 + '%');
-                const out = document.querySelector('#appearance output[data-out="' + key + '"]');
+                const out = document.querySelector('output[data-out="' + key + '"]');
                 if (out) out.textContent = key === 'blur' || key === 'radius' ? input.value + ' px' : input.value + '%';
             }
         }
@@ -1301,7 +1362,7 @@ async function initializeSettings() {
         sendAppearance(true);
     });
     // Стрелки в группах эффектов и палитр, как у радиокнопок
-    for (const group of [document.getElementById('fxEffects'), document.getElementById('fxPalettes')]) {
+    for (const group of ['fxEffects', 'fxPalettes', 'uiModeCards', 'uiSceneCards'].map((id) => document.getElementById(id))) {
         group.addEventListener('keydown', (event) => {
             if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
             const items = [...group.querySelectorAll('[role="radio"]')];
@@ -1322,7 +1383,7 @@ async function initializeSettings() {
             sendAppearance();
         });
     }
-    for (const input of document.querySelectorAll('#appearance [data-fx]')) {
+    for (const input of document.querySelectorAll('[data-fx]')) {
         const key = input.dataset.fx;
         input.addEventListener(input.type === 'range' ? 'input' : 'change', () => {
             appearance[key] = input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
@@ -1331,7 +1392,9 @@ async function initializeSettings() {
         });
     }
     document.getElementById('fxReset').addEventListener('click', () => {
-        appearance = { ...FX_DEFAULTS, colors: [...FX_DEFAULTS.colors] };
+        // Звук лайка и кадры без фокуса живут на других вкладках: «Сбросить» у фона их не трогает
+        const { likeSound, keepFramesUnfocused } = appearance;
+        appearance = { ...FX_DEFAULTS, colors: [...FX_DEFAULTS.colors], likeSound, keepFramesUnfocused };
         paintAppearance();
         sendAppearance(true);
     });
@@ -1397,8 +1460,8 @@ async function initializeSettings() {
     });
     void loadAi();
 
-    // Левая панель и трей открывают страницу сразу на нужном разделе; main присылает его и при смене
-    ipcRenderer.on('settings-section', (_event, section) => showSection(section));
+    // Шапка и трей открывают панель сразу на нужном разделе; скрытый в Default фон открывается как «Вид»
+    ipcRenderer.on('settings-section', (_event, section) => openSection(section));
     updatePreview(await ipcRenderer.invoke('get-current-track'));
     window.settingsAPI.send('settings-ready');
 }

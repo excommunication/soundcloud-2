@@ -7,7 +7,7 @@ export const ISLAND_KEY = 'island';
 export type IslandPosition = 'left' | 'center' | 'right';
 export type IslandDisplay = 'primary' | 'app';
 export type IslandSize = 'small' | 'normal' | 'large';
-/** Вид плашки: стекло (по умолчанию), чёрная, белая, свой цвет или градиент из двух цветов */
+/** Вид плашки: чёрная (по умолчанию), стекло, белая, свой цвет или градиент из двух цветов */
 export type IslandLook = 'glass' | 'black' | 'white' | 'color' | 'gradient';
 /** Раскрытая плашка: обычная или с большой обложкой и её размытым светом на фоне, как в режиме роликов */
 export type IslandLayout = 'classic' | 'cover';
@@ -59,7 +59,7 @@ export const ISLAND_DEFAULTS: Readonly<IslandSettings> = {
     position: 'center',
     display: 'primary',
     size: 'normal',
-    look: 'glass',
+    look: 'black',
     layout: 'classic',
     color: '#2b1055',
     color2: '#ff5500',
@@ -141,7 +141,7 @@ export function normalizeIsland(value: unknown): IslandSettings {
 export const ISLAND_SCALE: Record<IslandSize, number> = { small: 0.86, normal: 1, large: 1.18 };
 /** Окно острова: под раскрытую плашку с тенью, DIP при масштабе 1. Пустое место окна пропускает мышь насквозь */
 export const ISLAND_WINDOW = { width: 440, height: 220 } as const;
-/** Окно под раскрытую плашку с большой обложкой: 268 px со строками песни (--eh в island.css) и 44 px под тень */
+/** Окно под раскрытую плашку с большой обложкой: 252 px со строками песни (--eh в island.css) и место под тень */
 export const ISLAND_WINDOW_COVER = { width: 460, height: 312 } as const;
 /** Поле от края экрана для положения слева и справа */
 const EDGE = 12;

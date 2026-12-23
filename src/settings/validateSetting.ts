@@ -6,22 +6,26 @@ import { isAppearance, type Appearance } from '../services/aurora';
 import { isEffectsMode, type EffectsMode } from '../services/effectsMode';
 import { jamServerBase } from '../services/jam/client';
 import { isIslandSettings, type IslandSettings } from '../island/islandSettings';
+import { ADDON_KEYS, isUiMode, isUiScene, type AddonKey, type UiMode, type UiScene } from '../services/uiMode';
 
-const booleanKeys = new Set(['adBlocker', 'proxyEnabled', 'webhookEnabled', 'displaySCSmallIcon', 'displayGithubLink', 'discordRichPresence', 'displayButtons', 'minimizeToTray', 'navigationControlsEnabled', 'sidebarCollapsed', 'trackParserEnabled', 'richPresencePreviewEnabled', 'hidePromotions', 'hideEventsNearYou', 'hideArtistUpsells', 'hideHeaderExtras', 'fullShuffle', 'quietEdges', 'crossfade', 'autoUpdateEnabled', 'discordIncognito', 'reduceMotion', 'waveNoRussian', 'vibeWeb', ...HOME_BLOCK_KEYS]);
-type BooleanKey = 'adBlocker' | 'proxyEnabled' | 'webhookEnabled' | 'displaySCSmallIcon' | 'displayGithubLink' | 'discordRichPresence' | 'displayButtons' | 'minimizeToTray' | 'navigationControlsEnabled' | 'trackParserEnabled' | 'richPresencePreviewEnabled' | 'hidePromotions' | 'hideEventsNearYou' | 'hideArtistUpsells' | 'hideHeaderExtras' | 'fullShuffle' | 'quietEdges' | 'crossfade' | 'autoUpdateEnabled' | 'discordIncognito' | 'reduceMotion' | 'waveNoRussian' | 'vibeWeb' | HomeBlockKey;
+const booleanKeys = new Set(['vinylIdle', 'adBlocker', 'proxyEnabled', 'webhookEnabled', 'displaySCSmallIcon', 'displayGithubLink', 'discordRichPresence', 'displayButtons', 'minimizeToTray', 'sidebarCollapsed', 'trackParserEnabled', 'hidePromotions', 'hideEventsNearYou', 'hideArtistUpsells', 'fullShuffle', 'quietEdges', 'crossfade', 'autoUpdateEnabled', 'discordIncognito', 'reduceMotion', 'waveNoRussian', 'vibeWeb', ...HOME_BLOCK_KEYS, ...ADDON_KEYS]);
+type BooleanKey = 'vinylIdle' | 'adBlocker' | 'proxyEnabled' | 'webhookEnabled' | 'displaySCSmallIcon' | 'displayGithubLink' | 'discordRichPresence' | 'displayButtons' | 'minimizeToTray' | 'trackParserEnabled' | 'hidePromotions' | 'hideEventsNearYou' | 'hideArtistUpsells' | 'fullShuffle' | 'quietEdges' | 'crossfade' | 'autoUpdateEnabled' | 'discordIncognito' | 'reduceMotion' | 'waveNoRussian' | 'vibeWeb' | HomeBlockKey | AddonKey;
 type StringKey = 'proxyHost' | 'proxyPort' | 'proxyUsername' | 'proxyPassword' | 'webhookUrl' | 'jamServer' | DiscordTextKey;
 /** Шаблоны строк карточки Discord и стоп-листы артистов и жанров */
 export type DiscordTextKey = 'discordLine1' | 'discordLine2' | 'discordCoverText' | 'discordHiddenArtists' | 'discordHiddenGenres';
 export const DISCORD_TEXT_KEYS: ReadonlySet<string> = new Set<DiscordTextKey>(['discordLine1', 'discordLine2', 'discordCoverText', 'discordHiddenArtists', 'discordHiddenGenres']);
 export type SettingChange = { key: BooleanKey; value: boolean } | { key: StringKey; value: string } | { key: 'webhookTriggerPercentage' | 'statusDisplayType' | 'crossfadeSeconds'; value: number } | { key: 'siteLanguage'; value: 'ru' | 'en' } | { key: 'gpuCompatibilityMode'; value: GpuCompatibilityMode }
     | { key: 'radarDay'; value: number } | { key: 'radarTime' | 'radarZone'; value: string } | { key: 'myMusic'; value: MyMusicSetting } | { key: 'appearance'; value: Appearance } | { key: 'effectsMode'; value: EffectsMode }
-    | { key: 'winterTheme'; value: boolean } | { key: 'island'; value: IslandSettings };
+    | { key: 'winterTheme'; value: boolean } | { key: 'island'; value: IslandSettings } | { key: 'uiMode'; value: UiMode } | { key: 'uiScene'; value: UiScene };
 
 export function validateSettingChange(input: unknown): input is SettingChange {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
     const { key, value } = input as Record<string, unknown>;
     if (typeof key !== 'string') return false;
     if (booleanKeys.has(key)) return typeof value === 'boolean';
+    // Вид клиента и сцена Deluxe
+    if (key === 'uiMode') return isUiMode(value);
+    if (key === 'uiScene') return isUiScene(value);
     if (key === 'gpuCompatibilityMode') return isGpuCompatibilityMode(value);
     if (key === 'siteLanguage') return value === 'ru' || value === 'en';
     if (key === 'statusDisplayType') return value === 0 || value === 1 || value === 2;

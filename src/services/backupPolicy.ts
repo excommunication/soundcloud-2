@@ -2,6 +2,7 @@ import { readdirSync, rmSync, statSync } from 'node:fs';
 import { join, posix, win32 } from 'node:path';
 import { validateSettingChange } from '../settings/validateSetting';
 import { HOME_BLOCK_KEYS } from './homeBlocks';
+import { ADDON_KEYS } from './uiMode';
 import { DEFAULT_RADAR_SCHEDULE } from './radarSchedule';
 
 // Правила резервной копии профиля без чтения самих данных: что из настроек входит, как зовутся файлы
@@ -13,10 +14,11 @@ import { DEFAULT_RADAR_SCHEDULE } from './radarSchedule';
  */
 export const BACKUP_SETTING_KEYS: readonly string[] = [
     'adBlocker', 'proxyEnabled', 'proxyHost', 'proxyPort', 'proxyUsername', 'webhookEnabled', 'webhookTriggerPercentage',
-    'discordRichPresence', 'displaySCSmallIcon', 'displayGithubLink', 'displayButtons', 'statusDisplayType', 'discordIncognito', 'richPresencePreviewEnabled',
+    'discordRichPresence', 'displaySCSmallIcon', 'displayGithubLink', 'displayButtons', 'statusDisplayType', 'discordIncognito',
     'discordLine1', 'discordLine2', 'discordCoverText', 'discordHiddenArtists', 'discordHiddenGenres',
-    'minimizeToTray', 'navigationControlsEnabled', 'sidebarCollapsed', 'trackParserEnabled', 'autoUpdateEnabled', 'reduceMotion', 'fullShuffle', 'quietEdges', 'crossfade', 'crossfadeSeconds', 'siteLanguage',
-    'hidePromotions', 'hideEventsNearYou', 'hideArtistUpsells', 'hideHeaderExtras', ...HOME_BLOCK_KEYS, 'radarDay', 'radarTime', 'radarZone', 'myMusic',
+    'minimizeToTray', 'sidebarCollapsed', 'trackParserEnabled', 'autoUpdateEnabled', 'reduceMotion', 'fullShuffle', 'quietEdges', 'crossfade', 'crossfadeSeconds', 'siteLanguage',
+    'hidePromotions', 'hideEventsNearYou', 'hideArtistUpsells', ...HOME_BLOCK_KEYS, 'radarDay', 'radarTime', 'radarZone', 'myMusic',
+    'uiMode', 'uiScene', 'vinylIdle', ...ADDON_KEYS,
 ];
 /** Отметки переноса настроек: без них перенос при следующем запуске затёр бы восстановленное */
 export const BACKUP_MIGRATION_MARKS: readonly string[] = ['adBlockerDefaultApplied', 'homeLayoutApplied', 'radarSaturdayApplied'];
@@ -107,4 +109,10 @@ export function ioReason(error: unknown): BackupReason {
     if (code === 'ENOSPC' || code === 'EDQUOT') return 'no-space';
     if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS' || code === 'EBUSY') return 'no-access';
     return 'io-error';
+}
+
+/** Копия из версии до 2.16 вида не знает. В ней свои фон и блоки, поэтому после переустановки она открывается в Deluxe, как и
+ *  профиль, обновлённый на месте, а не в Default первого запуска */
+export function withLegacyLook(settings: Record<string, unknown>): Record<string, unknown> {
+    return settings.homeLayoutApplied === true && settings.uiMode === undefined ? { ...settings, uiMode: 'custom' } : settings;
 }

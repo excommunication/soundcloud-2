@@ -245,6 +245,47 @@ it('тишина в начале проматывается один раз, т�
     section.dispose();
 });
 
+it('скорость пластинки: тон едет вместе с ней, смена трека её не сбрасывает, плавного перехода при ней нет', async () => {
+    options = { edges: false, crossfade: 5 };
+    from = 170000;
+    started = Date.now();
+    const section = install();
+    await vi.advanceTimersByTimeAsync(600);
+    // Пока скорость не просили, элемент сайта не тронут
+    siteAudio.playbackRate = 1.5;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(siteAudio.playbackRate).toBe(1.5);
+    expect(section.speed()).toBe(1);
+    expect(section.speed(1.2)).toBe(1.2);
+    expect([siteAudio.playbackRate, siteAudio.defaultPlaybackRate, siteAudio.preservesPitch]).toEqual([1.2, 1.2, false]);
+    // Загрузка следующего трека вернула обычную
+    siteAudio.playbackRate = 1;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(siteAudio.playbackRate).toBe(1.2);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(deck).toBeNull();
+    expect(section.speed(1)).toBe(1);
+    expect([siteAudio.playbackRate, siteAudio.preservesPitch]).toEqual([1, true]);
+    section.speed(0.85);
+    section.dispose();
+    expect([siteAudio.playbackRate, siteAudio.defaultPlaybackRate]).toEqual([1, 1]);
+});
+
+it('под рукой музыка молчит, а громкость для сайта прежняя и возвращается', async () => {
+    const section = install();
+    siteAudio.volume = 0.6;
+    section.duck(0);
+    expect(heard(siteAudio)).toBe(0);
+    expect(siteAudio.volume).toBeCloseTo(0.6);
+    siteAudio.volume = 0.8;
+    expect(heard(siteAudio)).toBe(0);
+    section.duck(1);
+    expect(heard(siteAudio)).toBeCloseTo(0.8);
+    section.duck(0);
+    section.dispose();
+    expect(heard(siteAudio)).toBeCloseTo(0.8);
+});
+
 it('плавный переход: хвост в своём элементе, сайт переходит дальше, громкость вступает и возвращается', async () => {
     options = { edges: true, crossfade: 5 };
     from = 179000;

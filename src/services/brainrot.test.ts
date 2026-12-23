@@ -1,15 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { BRAINROT_SCRIPT, isBrainrotQuery } from './brainrot';
+import { BRAINROT_SCRIPT } from './brainrot';
 
 afterEach(() => {
     document.body.innerHTML = '';
     vi.restoreAllMocks();
-});
-
-it('коды пасхалки узнаются без учёта регистра и пробелов, обычный поиск — нет', () => {
-    for (const text of ['колхоз', '  Колхоз   Прайм ', 'КОВРЫ', 'паркур', 'brainrot']) expect(isBrainrotQuery(text)).toBe(true);
-    for (const text of ['ковры персидские', 'roddy ricch', '', null, 42]) expect(isBrainrotQuery(text)).toBe(false);
 });
 
 it('скрипт включает сплит-скрин и вторым запуском выключает его', () => {

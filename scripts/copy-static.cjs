@@ -20,5 +20,5 @@ for (const folder of ['settings', 'history', 'tray', 'intro', 'island', 'sidebar
         if (/\.(html|css|js)$/.test(name)) fs.copyFileSync(path.join(source, name), path.join(target, name));
     }
 }
-// Шрифт сводки недели в истории: Onest под OFL, файлы рядом со страницей
-fs.cpSync(path.join(root, 'src', 'history', 'fonts'), path.join(root, 'tsc', 'history', 'fonts'), { recursive: true });
+// Общие токены окон и шрифт Onest (OFL): окна подключают их как ../shared/tokens.css
+fs.cpSync(path.join(root, 'src', 'shared'), path.join(root, 'tsc', 'shared'), { recursive: true });

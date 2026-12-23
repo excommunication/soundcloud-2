@@ -265,6 +265,13 @@ describe('validateTrackInfo', () => {
     });
 });
 
+describe('следующий трек', () => {
+    it('название чистится, пустое не передаётся', () => {
+        expect(validateTrackInfo({ title: 'A', nextTitle: ' Дальше\n' })!.nextTitle).toBe('Дальше');
+        expect(validateTrackInfo({ title: 'A', nextTitle: 5 })).not.toHaveProperty('nextTitle');
+    });
+});
+
 describe('validateTrackUpdatePayload', () => {
     it('returns null for non-object inputs', () => {
         expect(validateTrackUpdatePayload(null)).toBeNull();

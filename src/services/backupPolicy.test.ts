@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { BACKUP_MIGRATION_MARKS, BACKUP_SETTING_KEYS, backupFileName, cleanBackupSettings, isInside } from './backupPolicy';
+import { BACKUP_MIGRATION_MARKS, BACKUP_SETTING_KEYS, backupFileName, cleanBackupSettings, isInside, withLegacyLook } from './backupPolicy';
 
 it('настройки копии: только свои ключи с проверенными значениями, секреты и служебное отбрасываются', () => {
     expect(cleanBackupSettings({
@@ -38,4 +38,16 @@ it('папка данных клиента и всё внутри неё не г
 
 it('имя автокопии по местному времени до минуты', () => {
     expect(backupFileName(new Date(2026, 8, 5, 7, 3).getTime())).toBe('soundcloud-backup-2026-09-05-0703.scbackup');
+});
+
+it('вид клиента и добавки Default входят в копию', () => {
+    const settings = { uiMode: 'custom', uiScene: 'glass', vinylIdle: false, addonWave: true, addonPlayer: false, addonRows: true, addonHeader: false, addonIsland: true };
+    expect(cleanBackupSettings(settings)).toEqual(settings);
+    expect(cleanBackupSettings({ uiMode: 'x', addonWave: 1 })).toEqual({});
+});
+
+it('копия без вида из прежней версии открывается в Deluxe, сохранённый вид не меняется', () => {
+    expect(withLegacyLook({ homeLayoutApplied: true })).toEqual({ homeLayoutApplied: true, uiMode: 'custom' });
+    expect(withLegacyLook({ homeLayoutApplied: true, uiMode: 'default' }).uiMode).toBe('default');
+    expect(withLegacyLook({ siteLanguage: 'en' })).toEqual({ siteLanguage: 'en' });
 });

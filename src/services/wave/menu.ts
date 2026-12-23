@@ -181,17 +181,18 @@ export function installMenu(core: MenuCore): MenuSection {
     const DANGER = new Set(['dislike', 'hide-family', 'hide-artist']);
     /** Вид меню: свой лист стилей, сильнее старых правил волны и темы (у них !important на .scw-menu) */
     const MENU_CSS = [
-        '.scw-menu.scw-m{position:fixed;box-sizing:border-box;min-width:232px;max-width:300px;margin:0;padding:5px!important;border:0!important;border-radius:13px!important;' +
-            'background:rgba(28,29,35,.82)!important;-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);' +
-            'box-shadow:0 0 0 1px rgba(255,255,255,.08),inset 0 1px 0 rgba(255,255,255,.05),0 22px 50px -12px rgba(0,0,0,.65),0 6px 16px -4px rgba(0,0,0,.35)!important;' +
+        '.scw-menu.scw-m{position:fixed;box-sizing:border-box;min-width:208px;max-width:300px;margin:0;padding:6px!important;border:0!important;border-radius:14px!important;' +
+            'background:#101010!important;-webkit-backdrop-filter:none;backdrop-filter:none;' +
+            'box-shadow:0 0 0 1px rgba(255,255,255,.08),0 22px 50px -12px rgba(0,0,0,.8)!important;' +
             'color:#fff;font-size:13.5px;line-height:1;letter-spacing:0;overflow:visible;scrollbar-width:none;outline:none;animation:scw-m-in .14s cubic-bezier(.2,.9,.3,1) both!important}',
         '.scw-menu.scw-m::-webkit-scrollbar{display:none}',
         '.scw-menu.scw-m[data-scroll]{overflow-y:auto}',
         '@keyframes scw-m-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}',
-        '.scw-menu.scw-m .scw-mi{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;height:32px!important;margin:0;padding:0 10px 0 9px!important;border:0!important;' +
+        '.scw-menu.scw-m .scw-mi{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;height:34px!important;margin:0;padding:0 12px!important;border:0!important;' +
             'border-radius:8px!important;background:transparent!important;box-shadow:none!important;outline:none!important;color:rgba(255,255,255,.84)!important;' +
             'font:inherit;font-size:13.5px!important;font-weight:500!important;line-height:1!important;text-align:left;white-space:nowrap;cursor:default;appearance:none;-webkit-appearance:none}',
-        '.scw-menu.scw-m .scw-mic{display:grid;place-items:center;flex:none;width:16px;height:16px;color:rgba(255,255,255,.46)}',
+        // Меню из одних слов: столбик значков рядом с подписями читался как вторая панель кнопок
+        '.scw-menu.scw-m .scw-mic{display:none}',
         '.scw-menu.scw-m .scw-mic svg,.scw-menu.scw-m .scw-mch svg{display:block;width:16px;height:16px;fill:currentColor}',
         '.scw-menu.scw-m .scw-ml{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
         '.scw-menu.scw-m .scw-mk{margin-left:12px;color:rgba(255,255,255,.34);font-size:11.5px;font-weight:500;letter-spacing:.02em;font-variant-numeric:tabular-nums}',
@@ -404,8 +405,8 @@ export function installMenu(core: MenuCore): MenuSection {
     const artistExcluded = (target: MenuTarget): boolean => artistMarked(excludedArtists, target);
     // Подписи подменю: только меню знает о них, поэтому здесь, а не в общих текстах волны
     const SUB_LABEL = T.lang === 'ru'
-        ? { waves: 'Ещё волны', hide: 'Скрыть', more: 'Ещё' }
-        : { waves: 'More waves', hide: 'Hide', more: 'More' };
+        ? { waves: 'Ещё волны', bar: 'Плеер', more: 'Ещё' }
+        : { waves: 'More waves', bar: 'Player', more: 'More' };
     const sep = (): MenuLeaf => [MENU_SEPARATOR, '', ''];
     /** Группы в один список через разделитель; пустая группа не рисуется */
     function joinGroups<E>(groups: E[][], separator: () => E): E[] {
@@ -418,8 +419,8 @@ export function installMenu(core: MenuCore): MenuSection {
         return out;
     }
     // Единственный источник пунктов меню трека: правый клик, «⋯» в баре и на карточке, режим роликов зовут его.
-    // Общий набор одинаков везде; от места зависят только «К дропу» (у играющего трека) и пункты места (extras).
-    // У трека верхний уровень короткий (главные действия), остальное в подменю: «Ещё волны», «Ещё», «Скрыть».
+    // Общий набор одинаков везде; от места зависят только «К дропу» (у играющего трека) и пункты места (extras, своей группой).
+    // У трека верхний уровень короткий: четыре действия и подменю «Ещё волны», «Плеер» (пункты места) и «Ещё».
     // У артиста, плейлиста и жанра пунктов мало: список плоский
     function menuItems(target: MenuTarget, extras: TrackMenuExtra[] = []): MenuEntry[] {
         const extraItems: MenuLeaf[] = extras.map((extra) => [EXTRA_PREFIX + extra.id, extra.label, '']);
@@ -432,28 +433,29 @@ export function installMenu(core: MenuCore): MenuSection {
             if (hasArtist) waves.push(['wave-artist', T.menuWaveArtist, 'artist'], ['artist-all', T.menuArtistAll, 'catalog']);
             waves.push(trackMarked(moreTracks, target) ? ['unmore', T.menuUnmore, 'undo'] : ['more', T.more, 'more']);
             const lyricsLabel = core.lyricsLabel(target);
-            const more = joinGroups<MenuLeaf>([
-                extraItems,
-                [core.pickedIndex(target) >= 0 ? ['unpick', T.menuUnpick, 'undo'] : ['pick', T.menuPick, 'pick']],
-                [...(lyricsLabel ? [['lyrics', lyricsLabel, 'lyrics'] as MenuLeaf] : []), ['versions', T.menuVersions, 'versions']],
-            ], sep);
             const hide: MenuLeaf[] = [
                 trackMarked(laterTracks, target) ? ['unlater', T.menuUnlater, 'undo'] : ['later', T.later, 'later'],
                 familyHidden(target) ? ['show-family', T.menuShowFamily, 'undo'] : ['hide-family', T.menuHideFamily, 'versions'],
             ];
             if (hasArtist) hide.push(artistExcluded(target) ? ['show-artist', T.menuShowArtist, 'undo'] : ['hide-artist', T.menuHideArtist, 'hide']);
-            const downloadLabel = core.download.label();
-            const about: MenuEntry[] = [];
-            if (downloadLabel) about.push(['download', downloadLabel, 'download']);
-            if (target.url) about.push(['copy-link', T.menuCopyLink, 'link']);
-            about.push({ sub: 'more', label: SUB_LABEL.more, icon: 'dots', items: more });
-            return joinGroups<MenuEntry>([
-                playing ? [['drop', T.menuDrop, 'drop']] : [],
-                [['queue-next', T.menuQueueNext, 'next'], ['queue-last', T.menuQueueLast, 'last']],
-                [['wave-track', T.menuWaveTrack, 'wave'], { sub: 'waves', label: SUB_LABEL.waves, icon: 'waves', items: waves }],
-                about,
-                [trackExcluded(target) ? ['undislike', T.menuUndislike, 'undo'] : ['dislike', T.menuDislike, 'block'], { sub: 'hide', label: SUB_LABEL.hide, icon: 'eyeOff', items: hide }],
+            const more = joinGroups<MenuLeaf>([
+                [...(playing ? [['drop', T.menuDrop, 'drop'] as MenuLeaf] : []), ['queue-last', T.menuQueueLast, 'last'], core.pickedIndex(target) >= 0 ? ['unpick', T.menuUnpick, 'undo'] : ['pick', T.menuPick, 'pick']],
+                [
+                    ...(lyricsLabel ? [['lyrics', lyricsLabel, 'lyrics'] as MenuLeaf] : []),
+                    ['versions', T.menuVersions, 'versions'],
+                    ...(target.url ? [['copy-link', T.menuCopyLink, 'link'] as MenuLeaf] : []),
+                ],
+                hide,
             ], sep);
+            const downloadLabel = core.download.label();
+            const main: MenuEntry[] = [['queue-next', T.menuQueueNext, 'next'], ['wave-track', T.menuWaveTrack, 'wave']];
+            if (downloadLabel) main.push(['download', downloadLabel, 'download']);
+            main.push(trackExcluded(target) ? ['undislike', T.menuUndislike, 'undo'] : ['dislike', T.menuDislike, 'block']);
+            const subs: MenuEntry[] = [{ sub: 'waves', label: SUB_LABEL.waves, icon: 'waves', items: waves }];
+            // Пункты места (ушедшие из бара «С другом», эффекты, подписка, очередь) под своим именем, а не вперемешку с «Ещё»
+            if (extraItems.length) subs.push({ sub: 'bar', label: SUB_LABEL.bar, icon: 'dots', items: extraItems });
+            subs.push({ sub: 'more', label: SUB_LABEL.more, icon: 'dots', items: more });
+            return joinGroups<MenuEntry>([main, subs], sep);
         }
         const head: MenuLeaf[] = [...(playing ? [['drop', T.menuDrop, 'drop'] as MenuLeaf] : []), ...extraItems];
         if (target.kind === 'genre') return joinGroups<MenuEntry>([head, [['wave-genre', T.menuWaveGenre, 'wave'], pinItem()]], sep);

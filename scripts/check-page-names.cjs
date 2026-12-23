@@ -9,6 +9,8 @@ const load = (name) => require(path.join(services, name));
 const scripts = [
     ['aurora', () => load('aurora').auroraScript({})],
     ['audioMonitor', () => load('audioMonitorService').audioMonitorScript],
+    ['commandBar', () => load('commandBar').commandBarScript(true)],
+    ['crate', () => load('crate').crateScript()],
     ['fullShuffle', () => load('fullShuffle').fullShuffleScript(true)],
     ['homeBlocks', () => load('homeBlocks').homePageScript()],
     ['mediaControls', () => load('mediaControls').mediaControlsScript],
@@ -17,6 +19,9 @@ const scripts = [
     ['playbackController', () => '(' + load('playbackController').executePageCommand.toString() + ')({"type":"toggle"});'],
     ['playerArea', () => load('playerArea').playerAreaScript()],
     ['taskbarCard', () => load('taskbarCard').taskbarCardScript({ title: 'a', artist: 'b', artwork: '', progress: 0.5, time: '1:05 / 3:40', playing: true, motion: true }, 200, 109, 0)],
+    ['uiSkins', () => load('uiSkins').uiScenePageScript('custom', 'vinyl')],
+    ['vinylDeck', () => load('vinylDeck').vinylDeckScript(true, { idle: true })],
+    ['vinylMoves', () => load('vinylMoves').vinylMovesScript(true)],
     ['wave', () => load('wave').waveScript()],
 ];
 // Проверка самой проверки: имя из модуля и константа снаружи, как их отдал бы tsc

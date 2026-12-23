@@ -144,11 +144,20 @@ describe('вёрстка острова', () => {
         const row = html.slice(html.indexOf('class="controls"'), html.indexOf('</section>', html.indexOf('class="controls"')));
         expect([...row.matchAll(/data-act="([a-z]+)"/g)].map((match) => match[1])).toEqual(['like', 'previous', 'toggle', 'next', 'menu']);
     });
-    it('свёрнутая: пуск с кольцом прогресса и следующий, свечение прогресса снизу', () => {
+    it('свёрнутая: пластинка с кольцом прогресса и название, кнопок нет', () => {
         const compact = html.slice(html.indexOf('class="compact"'), html.indexOf('class="expanded"'));
-        expect([...compact.matchAll(/data-act="([a-z]+)"/g)].map((match) => match[1])).toEqual(['toggle', 'next']);
-        expect(compact).toContain('id="ring"');
-        expect(html).toContain('id="glow"');
+        expect(compact).not.toContain('<button');
+        for (const id of ['ring', 'art-sm', 'title-sm', 'author-sm']) expect(compact).toContain('id="' + id + '"');
+    });
+    it('за «⋯» восемь действий в самой плашке, каждое main понимает', () => {
+        const ids = [...html.matchAll(/data-tray="([a-z]+)"/g)].map((match) => match[1]);
+        expect(ids).toEqual(['repeat', 'copy', 'cover', 'lyrics', 'hide', 'move', 'settings', 'off']);
+        const window = readFileSync(join(__dirname, 'islandWindow.ts'), 'utf8');
+        for (const id of ids) expect(window).toContain(`case '${id}':`);
+    });
+    it('ползунок громкости стоит на месте перемотки и не закрывает кнопки', () => {
+        expect(css).toMatch(/\.vol-panel \{\s*position: absolute; inset: 0 26px 0 0/);
+        expect(css).not.toMatch(/vol-on \.transport/);
     });
     it('раскрытая плашка с тенью помещается в окно', () => {
         const px = (name: string) => Number(new RegExp(name + ': (\\d+)px').exec(css)?.[1]);
