@@ -21,6 +21,7 @@ import { searchLinkScript } from './services/searchLink';
 import { searchHistoryScript } from './services/searchHistory';
 import { WaveJournal } from './services/waveJournal';
 import { flushOnSessionEnd } from './services/sessionEnd';
+import { PAGE_LIMIT, createQuitSequence, pageFarewellScript } from './services/quitSequence';
 import { WaveExclusions } from './services/waveExclusions';
 import { WaveShelf } from './services/waveShelf';
 import { WaveSignals } from './services/waveSignals';
@@ -1428,10 +1429,12 @@ async function init() {
         const minimizeToTray = store.get('minimizeToTray', true);
         // На macOS закрытие окна не выход: приложение остаётся в доке, и окно с видами живо до «Выйти». Раньше окно
         // уничтожалось, а activate ждал mainWindow === null, которого не бывает: открыть его снова было нельзя
-        if ((minimizeToTray || isMac) && !isQuitting) {
-            event.preventDefault();
-            mainWindow.hide();
-        }
+        if (isQuitting) return;
+        event.preventDefault();
+        mainWindow.hide();
+        // Без трея крестик это выход. Окно живёт до конца сохранения: вместе с ним пропадает страница, а сессию и
+        // последнее прослушивание отдаёт она
+        if (!minimizeToTray && !isMac) app.quit();
     });
 
     // Handle window minimize event
@@ -2542,8 +2545,34 @@ app.on('activate', function () {
     if (mainWindow && !mainWindow.isDestroyed()) showMainWindow();
 });
 
-let waveSignalsTaken = false;
-let libraryStopped = false;
+// До закрытия окон: страница отдаёт сессию и последнее прослушивание (её pagehide приходит уже после записи журнала),
+// затем закрывается база. Повторные запросы на выход ждут вместе с первым
+const quitSequence = createQuitSequence([
+    {
+        name: 'последнее прослушивание',
+        needed: () => !!waveSignals && !!contentView && !webContentsGone(contentView),
+        run: async () => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const late = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Страница не ответила')), PAGE_LIMIT); });
+            try {
+                const out = await Promise.race([contentView.webContents.executeJavaScript(pageFarewellScript()) as Promise<unknown>, late]) as
+                    { failed?: unknown; taken?: { userId?: unknown; signals?: unknown } | null } | null;
+                if (out?.failed) console.warn('Выход: сессия плеера не сохранена:', out.failed);
+                if (out?.taken) waveSignals?.add(out.taken.userId, out.taken.signals);
+            } finally {
+                clearTimeout(timer);
+            }
+        },
+    },
+    {
+        name: 'библиотека',
+        needed: () => !!listeningLibrary,
+        run: async () => {
+            try { waveSignals?.flush(); } catch (error) { console.warn('Выход: сигналы волны не записаны', error); }
+            await listeningLibrary?.close();
+        },
+    },
+], () => app.quit());
 app.on('before-quit', (event) => {
     try {
         radarScheduler?.stop();
@@ -2553,29 +2582,7 @@ app.on('before-quit', (event) => {
     } catch (error) {
         console.warn('Выход: таймеры не остановлены', error);
     }
-    // Последнее прослушивание страница отдаёт до закрытия окон: её pagehide приходит уже после записи журнала
-    if (!waveSignalsTaken && waveSignals && contentView && !webContentsGone(contentView)) {
-        waveSignalsTaken = true;
-        event.preventDefault();
-        const taken = Promise.resolve().then(() => contentView.webContents.executeJavaScript('(async()=>{await window.__scSaveSession?.();return window.__scWaveTakeSignals?.() ?? null})()') as Promise<unknown>);
-        const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000));
-        void Promise.race([taken, late])
-            .then((result) => {
-                const out = result as { userId?: unknown; signals?: unknown } | null;
-                if (out) waveSignals?.add(out.userId, out.signals);
-            }, (error: unknown) => console.warn('Журнал сигналов: последнее прослушивание не получено', error))
-            .finally(() => app.quit());
-        return;
-    }
-    if (!libraryStopped && listeningLibrary) {
-        libraryStopped = true;
-        event.preventDefault();
-        try { waveSignals?.flush(); } catch (error) { console.warn('Выход: сигналы волны не записаны', error); }
-        void Promise.resolve().then(() => listeningLibrary?.close())
-            .catch((error: unknown) => console.warn('Библиотека не закрыта перед выходом', error))
-            .finally(() => app.quit());
-        return;
-    }
+    if (!quitSequence(event)) return;
     isQuitting = true;
     // Каждый шаг в своей защите: сбой одного (например, вид уже снят после падения отрисовки) не должен ни показать окно
     // ошибки при выходе, ни оставить остальные службы незакрытыми
