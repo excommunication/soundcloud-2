@@ -7,7 +7,7 @@ import { DISCORD_TEXT_KEYS, type SettingChange } from './settings/validateSettin
 import { applyPreferenceMigrations } from './settings/preferenceMigrations';
 import { isTrustedLocalSender, trustLocalFile } from './trustedViews';
 import { PlaybackController } from './services/playbackController';
-import { FullTrackService } from './services/fullTrack';
+import { COOKIE_BROWSERS, FullTrackService } from './services/fullTrack';
 import { AdblockService } from './services/adblockService';
 import { ViewStyles } from './services/viewStyles';
 import { ARTIST_TOOLS_CSS, pageFeaturesScript } from './services/pageFeatures';
@@ -1760,8 +1760,25 @@ async function init() {
             return Buffer.from(await response.arrayBuffer());
         },
     });
-    // Подключение YouTube (services/youtubeCookies.ts): Google не пускает во встроенные окна, поэтому человек входит в YouTube
-    // в своём браузере и вставляет cookie из Cookie-Editor; клиент сам пишет yt-cookies.txt и сразу снимает паузу поиска
+    const sendYoutubeStatus = (): void => {
+        const view = settingsManager?.getView()?.webContents;
+        if (view && !view.isDestroyed()) view.send('youtube-status-changed', fullTracks.status());
+    };
+    const saveYoutubeCookies = (raw: string): { ok: true; count: number } | { ok: false; reason: 'empty' | 'format' | 'no-login' } => {
+        const parsed = parseYoutubeCookies(raw);
+        if (!parsed.ok) {
+            diagnostics.record('fullTrack.login-failed', { reason: parsed.reason });
+            return { ok: false, reason: parsed.reason };
+        }
+        const file = path.join(app.getPath('userData'), 'yt-cookies.txt');
+        writeFileSync(file + '.part', parsed.text, { mode: 0o600 });
+        renameSync(file + '.part', file);
+        fullTracks.unblock();
+        diagnostics.record('fullTrack.login-done', { cookies: parsed.cookies.length });
+        sendYoutubeStatus();
+        return { ok: true, count: parsed.cookies.length };
+    };
+    // Подключение YouTube (services/youtubeCookies.ts): из браузера (yt-dlp), из файла cookies.txt/JSON или из буфера обмена
     let youtubeLoginOpen = false;
     const startYoutubeLogin = async (): Promise<void> => {
         if (youtubeLoginOpen) return;
@@ -1780,17 +1797,11 @@ async function init() {
                 if (choice === 0) await shell.openExternal(YOUTUBE_URL).catch(() => undefined);
                 else if (choice === 1) await shell.openExternal(COOKIE_EDITOR_URL).catch(() => undefined);
                 else if (choice === 2) {
-                    const parsed = parseYoutubeCookies(clipboard.readText());
-                    if (!parsed.ok) {
-                        diagnostics.record('fullTrack.login-failed', { reason: parsed.reason });
-                        await ask(t(parsed.reason === 'no-login' ? 'youtubeLoginNoLogin' : 'youtubeLoginBadFormat'), '', ['OK']);
+                    const saved = saveYoutubeCookies(clipboard.readText());
+                    if (!saved.ok) {
+                        await ask(t(saved.reason === 'no-login' ? 'youtubeLoginNoLogin' : 'youtubeLoginBadFormat'), '', ['OK']);
                         continue;
                     }
-                    const file = path.join(app.getPath('userData'), 'yt-cookies.txt');
-                    writeFileSync(file + '.part', parsed.text, { mode: 0o600 });
-                    renameSync(file + '.part', file);
-                    fullTracks.unblock();
-                    diagnostics.record('fullTrack.login-done', { cookies: parsed.cookies.length });
                     queueToastNotification(t('youtubeLoginDone'));
                     return;
                 } else return;
@@ -1801,17 +1812,68 @@ async function init() {
             youtubeLoginOpen = false;
         }
     };
-    // YouTube попросил войти: системное уведомление, клик открывает подключение; без уведомлений Windows — подсказка в окне
+    // YouTube попросил войти: системное уведомление, клик открывает настройки волны с кнопками подключения
     const askYoutubeLogin = (): void => {
         const t = (key: TranslationKeys): string => translationService.translate(key);
+        sendYoutubeStatus();
         if (!Notification.isSupported()) {
             queueToastNotification(t('fullTrackBlocked'));
             return;
         }
         const note = new Notification({ title: t('youtubeLoginTitle'), body: t('youtubeLoginNotify') });
-        note.on('click', () => void startYoutubeLogin());
+        note.on('click', () => {
+            showMainWindow();
+            settingsManager?.open('wave');
+        });
         note.show();
     };
+    ipcMain.removeHandler('youtube:status');
+    ipcMain.handle('youtube:status', (event) => {
+        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
+        return fullTracks.status();
+    });
+    ipcMain.removeHandler('youtube:import-browser');
+    ipcMain.handle('youtube:import-browser', async (event, browser: unknown) => {
+        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
+        const name = typeof browser === 'string' ? (COOKIE_BROWSERS.find((item) => item === browser) ?? null) : null;
+        if (!name) return { ok: false, reason: 'invalid-browser' };
+        const exported = await fullTracks.exportCookiesFromBrowser(name, { closeIfLocked: false });
+        if (!exported.ok) return exported;
+        const saved = saveYoutubeCookies(exported.text);
+        if (!saved.ok) return saved;
+        queueToastNotification(translationService.translate('youtubeLoginDone'));
+        return { ok: true, count: saved.count, restarted: exported.restarted, status: fullTracks.status() };
+    });
+    ipcMain.removeHandler('youtube:import-file');
+    ipcMain.handle('youtube:import-file', async (event) => {
+        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
+        const options = {
+            defaultPath: app.getPath('downloads'),
+            properties: ['openFile' as const],
+            filters: [{ name: 'Cookies (txt, json)', extensions: ['txt', 'json'] }],
+        };
+        const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+        if (picked.canceled || !picked.filePaths[0]) return { ok: false, reason: 'canceled' };
+        try {
+            const raw = readFileSync(picked.filePaths[0], 'utf8');
+            const saved = saveYoutubeCookies(raw);
+            if (!saved.ok) return saved;
+            queueToastNotification(translationService.translate('youtubeLoginDone'));
+            return { ok: true, count: saved.count, status: fullTracks.status() };
+        } catch {
+            return { ok: false, reason: 'read-failed' };
+        }
+    });
+    ipcMain.removeHandler('youtube:import-clipboard');
+    ipcMain.handle('youtube:import-clipboard', (event) => {
+        if (!isTrustedLocalSender(event)) throw new Error('Недопустимый отправитель IPC');
+        const saved = saveYoutubeCookies(clipboard.readText());
+        if (!saved.ok) return saved;
+        queueToastNotification(translationService.translate('youtubeLoginDone'));
+        return { ok: true, count: saved.count, status: fullTracks.status() };
+    });
+    void startYoutubeLogin;
+    let lastMissingYtNote = 0;
     ipcMain.removeHandler('soundcloud:full-track');
     ipcMain.handle('soundcloud:full-track', async (event, input: unknown) => {
         if (!isTrustedSoundCloudSender(event) || !input || typeof input !== 'object') return null;
@@ -1819,6 +1881,14 @@ async function init() {
         const title = typeof value.title === 'string' ? value.title.slice(0, 300) : '';
         const uploader = typeof value.uploader === 'string' ? value.uploader.slice(0, 120) : '';
         const durationMs = typeof value.durationMs === 'number' && Number.isFinite(value.durationMs) ? Math.max(0, Math.min(value.durationMs, 3600000)) : 0;
+        if (!fullTracks.enabled()) {
+            if (process.platform === 'win32' && Date.now() - lastMissingYtNote > 30 * 60_000) {
+                lastMissingYtNote = Date.now();
+                diagnostics.record('fullTrack.missing-cookies');
+                askYoutubeLogin();
+            }
+            return null;
+        }
         const found = await fullTracks.resolve({ title, uploader, durationMs });
         if (fullTracks.takeBotWarning()) {
             diagnostics.record('fullTrack.blocked', { reason: 'youtube-bot-check' });

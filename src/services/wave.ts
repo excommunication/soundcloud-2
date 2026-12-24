@@ -1051,6 +1051,11 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         // Кнопка «Без RU» в ряду волны перерисовывается вместе с блоком
         if (value) purgeExcluded();
         else render();
+        // Если превью на главной опустело или поредело после смены «Без RU», подбираем заново
+        if (!active && player && isVisible() && preview.length < BATCH) {
+            resetGeneration();
+            void preparePreview();
+        }
     }
     // Тихие края и плавный переход: F1 меняет настройки без перезагрузки страницы
     let quietOptions: QuietOptions = quietOptionsOf(config.quiet);
@@ -1848,8 +1853,8 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
             const bad = (item: SiteQueueItem | undefined): boolean => {
                 const candidate = item && ours.has(item) && item.sound ? known.get(item.sound.id) : undefined;
                 if (candidate) return isExcluded(candidate.track);
-                // Станция сайта в очереди впереди: поставленное руками остаётся, остальное под запретом уходит
-                return !!item?.sound && !item.explicit && !ours.has(item) && isExcluded(soundTrack(item.sound));
+                // Вытесненный из known трек волны и станция сайта проверяются по атрибутам; поставленное руками остаётся
+                return !!item?.sound && !item.explicit && isExcluded(soundTrack(item.sound));
             };
             const sound = playing?.sound;
             const playingTrack = sound ? known.get(sound.id)?.track ?? { ...(sound.attributes ?? {}), id: sound.id } : null;

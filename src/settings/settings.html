@@ -161,6 +161,33 @@
                         <h2>Волна</h2>
                         <label class="row" id="homeWaveRow"><span class="text">Показывать на главной</span><span class="toggle"><input type="checkbox" id="homeWave" /><span class="slider"></span></span></label>
                         <label class="row"><span class="text"><span>Без песен на русском</span><span class="hint">Волна, подборки и поиск словами не ставят песни на русском. «Моя музыка» играет как есть</span></span><span class="toggle"><input type="checkbox" id="waveNoRussian" /><span class="slider"></span></span></label>
+                        <div class="group">Полные треки с YouTube</div>
+                        <div class="row">
+                            <span class="text"><span id="ytStatusText" data-no-i18n>Проверяю…</span><span class="hint">Для отрывков Go+ и закрытых по региону треков. Проще всего: Get cookies.txt LOCALLY на youtube.com → «Из файла»</span></span>
+                        </div>
+                        <div class="row">
+                            <select class="input" id="ytBrowser" aria-label="Браузер" data-no-i18n style="width:auto;min-width:140px;flex:0 0 auto">
+                                <option value="firefox">Firefox</option>
+                                <option value="chrome">Chrome</option>
+                                <option value="edge">Edge</option>
+                                <option value="brave">Brave</option>
+                                <option value="opera">Opera</option>
+                                <option value="vivaldi">Vivaldi</option>
+                            </select>
+                            <span class="backup-actions">
+                                <button type="button" class="btn" id="ytFromBrowser">Из браузера</button>
+                                <button type="button" class="btn solid" id="ytFromFile">Из файла</button>
+                                <button type="button" class="btn" id="ytFromClipboard">Из буфера</button>
+                            </span>
+                        </div>
+                        <div class="row">
+                            <span class="text hint" id="ytActionStatus" aria-live="polite" data-no-i18n>«Из файла» сразу открывает «Загрузки»</span>
+                            <span class="backup-actions">
+                                <button type="button" class="text-btn" id="ytOpenSite">Открыть YouTube</button>
+                                <button type="button" class="text-btn" id="ytOpenTxtExt">Get cookies.txt</button>
+                                <button type="button" class="text-btn" id="ytOpenExt">Cookie-Editor</button>
+                            </span>
+                        </div>
                         <div class="group">Мои отметки</div>
                         <details class="fold">
                             <summary class="row">

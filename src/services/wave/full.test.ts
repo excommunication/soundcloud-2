@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { isBlockedTrack } from './full';
+/**
+ * @vitest-environment jsdom
+ * @vitest-environment-options { "url": "https://soundcloud.com/lady-gaga/abracadabra" }
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installFull, isBlockedTrack } from './full';
 
 describe('isBlockedTrack', () => {
     it('BLOCK закрыт в стране', () => {
@@ -19,5 +23,57 @@ describe('isBlockedTrack', () => {
         expect(isBlockedTrack({})).toBe(false);
         expect(isBlockedTrack(null)).toBe(false);
         expect(isBlockedTrack(undefined)).toBe(false);
+    });
+});
+
+describe('installFull', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        document.body.innerHTML = '';
+    });
+
+    it('включает кнопку на странице закрытого трека внутри .fullListenHero без ссылки и берёт путь из location.pathname', async () => {
+        vi.useFakeTimers();
+        document.body.innerHTML = '<div class="fullListenHero"><button class="sc-button-play sc-button-disabled" disabled aria-disabled="true"></button></div>';
+        const lookup = vi.fn(async () => ({ id: 42, title: 'Abracadabra', policy: 'BLOCK', user: { username: 'Lady Gaga' }, duration: 224000 }));
+        const resolve = vi.fn(async () => ({ url: 'https://rr1.googlevideo.com/audio' }));
+        const section = installFull({ player: () => null, disposed: () => false, lookup, resolve });
+        try {
+            await vi.advanceTimersByTimeAsync(2600);
+            expect(lookup).toHaveBeenCalledWith('/lady-gaga/abracadabra');
+            await vi.advanceTimersByTimeAsync(2600);
+            const btn = document.querySelector('button')!;
+            expect(btn.hasAttribute('disabled')).toBe(false);
+            expect(btn.getAttribute('data-sc-blocked')).toBe('/lady-gaga/abracadabra');
+        } finally {
+            section.dispose();
+        }
+    });
+
+    it('заранее ищет на YouTube закрытый трек (BLOCK) в очереди плеера', async () => {
+        vi.useFakeTimers();
+        const blockedTrack = { id: 99, title: 'Abracadabra', policy: 'BLOCK', user: { username: 'Lady Gaga' }, duration: 224000 };
+        const sound = { id: 99, attributes: blockedTrack, seek: () => undefined, isBlocked: () => true };
+        const player = {
+            getQueue: () => ({ slice: () => [{ sound }], length: 1, model: class {}, add: () => undefined, reset: () => undefined }),
+            getQueueState: () => ({ currentIndex: 0 }),
+            getCurrentQueueItem: () => null,
+            getCurrentSound: () => sound,
+            replaceQueue: () => undefined,
+            playCurrent: () => undefined,
+            pauseCurrent: () => undefined,
+            isPlaying: () => false,
+            setCurrentItem: () => undefined,
+            getState: () => undefined,
+            toggleState: () => undefined,
+        };
+        const resolve = vi.fn(async () => null);
+        const section = installFull({ player: () => player, disposed: () => false, resolve });
+        try {
+            await vi.advanceTimersByTimeAsync(2600);
+            expect(resolve).toHaveBeenCalledWith({ title: 'Abracadabra', uploader: 'Lady Gaga', durationMs: 224000 });
+        } finally {
+            section.dispose();
+        }
     });
 });

@@ -20,9 +20,12 @@ describe('russianTrack', () => {
         expect(russianTrack(track(5, 'Қазақ әні'))).toBe(false);
         expect(russianTrack(track(6, 'Мы і ты'))).toBe(true);
     });
-    it('метки русского рэпа на латинице', () => {
+    it('метки русского рэпа на латинице и короткие метки ru/rus', () => {
         expect(russianTrack(track(7, 'Track', 'x', { tag_list: '"Russian Rap" trap' }))).toBe(true);
         expect(russianTrack(track(8, 'Track', 'x', { genre: 'Русский рэп' }))).toBe(true);
+        expect(russianTrack(track(10, 'Track', 'x', { tag_list: 'ru trap' }))).toBe(true);
+        expect(russianTrack(track(11, 'Track', 'x', { tag_list: 'rus pop' }))).toBe(true);
+        expect(russianTrack(track(12, 'Track', 'x', { publisher_metadata: { release_title: 'Ночной альбом' } as WaveTrack['publisher_metadata'] }))).toBe(true);
     });
     it('инструментал не песня', () => {
         expect(russianTrack(track(9, 'Минусовка для рэпа'))).toBe(false);

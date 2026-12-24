@@ -41,6 +41,10 @@ export function installFull(core: FullCore): FullSection {
     };
     const isSnippet = (track: ReturnType<typeof trackOf>, sound?: { isSnippetized?(): boolean } | null): boolean =>
         !!track && (track.policy === 'SNIP' || !!sound?.isSnippetized?.());
+    const isBlocked = (track: ReturnType<typeof trackOf>, sound?: { isBlocked?(): boolean } | null): boolean =>
+        !!track && (isBlockedTrack(track) || !!sound?.isBlocked?.());
+    const needsFull = (track: ReturnType<typeof trackOf>, sound?: { isSnippetized?(): boolean; isBlocked?(): boolean } | null): boolean =>
+        isSnippet(track, sound) || isBlocked(track, sound);
     function ask(track: NonNullable<ReturnType<typeof trackOf>>): void {
         if (asked.has(track.id)) return;
         asked.add(track.id);
@@ -53,28 +57,67 @@ export function installFull(core: FullCore): FullSection {
             })
             .catch(() => asked.delete(track.id));
     }
+    let own: HTMLAudioElement | null = null;
+    let ownPath = '';
+    let ownTrackId = 0;
+    const stopOwn = (): void => {
+        if (!own) return;
+        own.pause();
+        ownPath = '';
+        ownTrackId = 0;
+    };
+    const startOwn = async (url: string, path: string, trackId: number): Promise<void> => {
+        core.player()?.pauseCurrent({ userInitiated: true });
+        stopOwn();
+        const audio = new Audio(url);
+        own = audio;
+        ownPath = path;
+        ownTrackId = trackId;
+        audio.addEventListener('ended', () => {
+            if (own === audio) {
+                ownPath = '';
+                ownTrackId = 0;
+            }
+        });
+        await audio.play().catch(() => {
+            if (own === audio) {
+                ownPath = '';
+                ownTrackId = 0;
+            }
+            core.showToast?.(document.documentElement.lang === 'ru' ? 'Не удалось запустить трек' : 'Could not start the track');
+        });
+    };
     function step(): void {
         const p = core.player();
         if (!p || core.disposed()) return;
+        // Обычный трек сайта начал играть: глушим отдельный поток YouTube, чтобы не накладывались
+        if (own && !own.paused && p.isPlaying()) stopOwn();
         const items = p.getQueue().slice();
         const index = p.getQueueState().currentIndex;
         const sound = p.getCurrentSound();
         const current = sound?.attributes ?? trackOf(items[index]);
-        if (current && isSnippet(current, sound)) ask(current);
+        if (current && needsFull(current, sound)) ask(current);
         // Ближайшие в очереди готовятся заранее, чтобы к их началу ссылка уже была
         for (let i = index + 1; i <= index + 2 && i < items.length; i++) {
             const next = trackOf(items[i]);
-            if (next && isSnippet(next)) ask(next);
+            if (next && needsFull(next)) ask(next);
         }
-        if (!current || !isSnippet(current, sound)) return;
+        if (!current || !needsFull(current, sound)) return;
         const url = urls.get(current.id);
         if (!url || applied.get(current.id) === url) return;
         // Аудиоэлемент, который сейчас играет трек сайта: играющий, иначе единственный с источником
         const elements = [...document.querySelectorAll('audio,video')] as HTMLMediaElement[];
         const el = elements.find((item) => !item.paused && item.currentSrc) ?? elements.find((item) => item.currentSrc);
-        if (!el || el.currentSrc === url) return;
+        if (!el) {
+            if (isBlocked(current, sound) && ownTrackId !== current.id) {
+                applied.set(current.id, url);
+                void startOwn(url, '', current.id);
+            }
+            return;
+        }
+        if (el.currentSrc === url) return;
         const position = el.currentTime || 0;
-        const playing = !el.paused;
+        const playing = !el.paused || isBlocked(current, sound);
         applied.set(current.id, url);
         const resume = (): void => {
             el.removeEventListener('loadedmetadata', resume);
@@ -94,15 +137,15 @@ export function installFull(core: FullCore): FullSection {
     // с YouTube на собственный аудиоэлемент (плеер сайта такой трек не играет вовсе)
     const PLAY_BUTTON = '.sc-button-play, .playButton, .sc-button-startstop, button[class*="playButton"], button[class*="PlayButton"]';
     const ITEM = '.soundList__item, .searchItem__trackItem, .trackItem, .compactTrackList__item, .playableTile, .soundBadge, .sound, .listenEngagement, .fullListenHero, .l-listen-hero';
+    const TRACK_PAGE_ITEM = '.listenEngagement, .fullListenHero, .l-listen-hero';
     const TRACK_LINK = 'a.soundTitle__title, a.trackItem__trackTitle, a.playableTile__mainHeading, a.playableTile__heading, a.sound__coverArt, a.playableTile__artworkLink';
     const blockedByPath = new Map<string, ReturnType<typeof trackOf> | null>();
     const lookups = new Set<string>();
-    let own: HTMLAudioElement | null = null;
-    let ownPath = '';
     const pathOf = (button: Element): string => {
         const item = button.closest(ITEM);
         const link = item?.querySelector<HTMLAnchorElement>(TRACK_LINK);
-        const href = link?.getAttribute('href') ?? (item ? '' : location.pathname);
+        // На странице самого трека кнопка лежит внутри .fullListenHero / .listenEngagement без ссылки: берём location.pathname
+        const href = link?.getAttribute('href') ?? (!item || item.matches(TRACK_PAGE_ITEM) ? location.pathname : '');
         const match = /^\/([a-z0-9_-]{1,100})\/([a-z0-9_-]{1,255})\/?$/i.exec((href ?? '').split(/[?#]/)[0]);
         return match ? '/' + match[1].toLowerCase() + '/' + match[2].toLowerCase() : '';
     };
@@ -128,7 +171,10 @@ export function installFull(core: FullCore): FullSection {
                 lookupBlocked(path);
                 continue;
             }
-            if (!blockedByPath.get(path)) continue;
+            if (!blockedByPath.get(path)) {
+                button.removeAttribute('data-sc-blocked');
+                continue;
+            }
             button.removeAttribute('disabled');
             button.removeAttribute('aria-disabled');
             button.classList.remove('sc-button-disabled');
@@ -141,8 +187,10 @@ export function installFull(core: FullCore): FullSection {
         const track = blockedByPath.get(path);
         if (!track) return;
         if (own && ownPath === path) {
-            if (own.paused) void own.play().catch(() => undefined);
-            else own.pause();
+            if (own.paused) {
+                core.player()?.pauseCurrent({ userInitiated: true });
+                void own.play().catch(() => undefined);
+            } else own.pause();
             return;
         }
         const found = await core
@@ -150,14 +198,10 @@ export function installFull(core: FullCore): FullSection {
             .catch(() => null);
         if (core.disposed()) return;
         if (!found?.url) {
-            core.showToast?.(document.documentElement.lang === 'ru' ? 'Не нашёл, откуда сыграть этот трек' : 'Could not find a source for this track');
+            core.showToast?.(document.documentElement.lang === 'ru' ? 'Не нашёл, откуда сыграть этот трек (проверь подключение YouTube)' : 'Could not find a source for this track (check YouTube connection)');
             return;
         }
-        core.player()?.pauseCurrent({ userInitiated: true });
-        own?.pause();
-        own = new Audio(found.url);
-        ownPath = path;
-        await own.play().catch(() => core.showToast?.(document.documentElement.lang === 'ru' ? 'Не удалось запустить трек' : 'Could not start the track'));
+        await startOwn(found.url, path, track.id);
     }
     const onClick = (event: MouseEvent): void => {
         const button = event.target instanceof Element ? event.target.closest<HTMLElement>(PLAY_BUTTON) : null;

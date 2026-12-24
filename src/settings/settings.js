@@ -717,6 +717,93 @@ async function initializeSettings() {
     ipcRenderer.on('wave-exclusions-changed', () => loadWaveExclusions());
     loadWaveExclusions();
 
+    // Подключение YouTube для отрывков Go+ и закрытых по региону треков: из браузера, файла или буфера
+    const ytStatusText = document.getElementById('ytStatusText');
+    const ytActionStatus = document.getElementById('ytActionStatus');
+    const ytBrowser = document.getElementById('ytBrowser');
+    const ytButtons = ['ytFromBrowser', 'ytFromFile', 'ytFromClipboard'].map((id) => document.getElementById(id));
+    const YT_LABELS = { firefox: 'Firefox', chrome: 'Chrome', edge: 'Edge', brave: 'Brave', opera: 'Opera', vivaldi: 'Vivaldi' };
+    const YT_ERRORS = {
+        empty: 'В буфере пусто — скопируй JSON из Cookie-Editor на youtube.com',
+        format: 'Нужен JSON из Cookie-Editor или cookies.txt',
+        'no-login': 'В cookie нет входа YouTube — войди в аккаунт и попробуй снова',
+        'browser-locked': 'Браузер держит базу cookie (часто висит в фоне в трее). Быстрее всего: «Открыть YouTube» → Cookie-Editor → «Из буфера»',
+        'browser-encrypted': 'Windows шифрует cookie этого браузера — используй «Открыть YouTube» → Cookie-Editor → «Из буфера» или «Из файла»',
+        'not-found': 'Профиль браузера не найден',
+        'read-failed': 'Не удалось прочитать файл',
+        unsupported: 'Доступно только на Windows',
+        failed: 'Не удалось достать cookie — попробуй «Из буфера» или «Из файла»',
+    };
+    const ytFromBrowserBtn = document.getElementById('ytFromBrowser');
+    const ytFromFileBtn = document.getElementById('ytFromFile');
+    function syncYtBrowsers(list) {
+        if (!ytBrowser || !Array.isArray(list) || !list.length) return;
+        const prev = ytBrowser.value;
+        ytBrowser.textContent = '';
+        for (const name of list) {
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = YT_LABELS[name] || name;
+            ytBrowser.appendChild(opt);
+        }
+        ytBrowser.value = list.includes(prev) ? prev : list[0];
+        const hasFirefox = list.includes('firefox');
+        ytFromBrowserBtn?.classList.toggle('solid', hasFirefox);
+        ytFromFileBtn?.classList.toggle('solid', !hasFirefox);
+    }
+    function renderYtStatus(status) {
+        if (!ytStatusText || !status) return;
+        if (Array.isArray(status.browsers)) syncYtBrowsers(status.browsers);
+        if (status.state === 'unsupported') ytStatusText.textContent = tr('Доступно только на Windows');
+        else if (status.state === 'missing') ytStatusText.textContent = tr('Не подключён');
+        else if (status.state === 'blocked') ytStatusText.textContent = tr('YouTube просит обновить вход');
+        else {
+            const when = status.updatedAt ? new Date(status.updatedAt).toLocaleDateString(language === 'en' ? 'en-US' : 'ru-RU') : '';
+            ytStatusText.textContent = when ? `${tr('Подключён')} (${when})` : tr('Подключён');
+        }
+    }
+    async function loadYtStatus() {
+        if (!ytStatusText) return;
+        try {
+            renderYtStatus(await ipcRenderer.invoke('youtube:status'));
+        } catch (error) {
+            console.error('Не удалось получить статус YouTube:', error);
+        }
+    }
+    async function runYtImport(channel, arg) {
+        if (!ytActionStatus) return;
+        for (const btn of ytButtons) if (btn) btn.disabled = true;
+        ytActionStatus.textContent = tr('Импортирую…');
+        try {
+            const result = await (arg !== undefined ? ipcRenderer.invoke(channel, arg) : ipcRenderer.invoke(channel));
+            if (result?.ok) {
+                ytActionStatus.textContent = result.restarted
+                    ? tr('Готово: YouTube подключён, браузер открыт обратно')
+                    : tr('Готово: YouTube подключён');
+                renderYtStatus(result.status);
+                await loadYtStatus();
+            } else if (result?.reason === 'canceled') {
+                ytActionStatus.textContent = '';
+            } else {
+                const msg = tr(YT_ERRORS[result?.reason] || YT_ERRORS.failed);
+                ytActionStatus.textContent = result?.detail ? `${msg} (${result.detail})` : msg;
+            }
+        } catch (error) {
+            console.error('Ошибка импорта cookie YouTube:', error);
+            ytActionStatus.textContent = tr(YT_ERRORS.failed);
+        } finally {
+            for (const btn of ytButtons) if (btn) btn.disabled = false;
+        }
+    }
+    document.getElementById('ytFromBrowser')?.addEventListener('click', () => runYtImport('youtube:import-browser', ytBrowser?.value || 'firefox'));
+    document.getElementById('ytFromFile')?.addEventListener('click', () => runYtImport('youtube:import-file'));
+    document.getElementById('ytFromClipboard')?.addEventListener('click', () => runYtImport('youtube:import-clipboard'));
+    document.getElementById('ytOpenSite')?.addEventListener('click', () => window.settingsAPI.openExternal('https://www.youtube.com/'));
+    document.getElementById('ytOpenTxtExt')?.addEventListener('click', () => window.settingsAPI.openExternal('https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc'));
+    document.getElementById('ytOpenExt')?.addEventListener('click', () => window.settingsAPI.openExternal('https://cookie-editor.com/'));
+    ipcRenderer.on('youtube-status-changed', (status) => renderYtStatus(status));
+    loadYtStatus();
+
     // Резервная копия: файл выбирается диалогом в main, сюда приходят только сводка и итог
     const BACKUP_REASONS = {
         'not-backup': 'Это не файл резервной копии клиента',

@@ -42,12 +42,13 @@ export interface VibeHit {
     artist: boolean;
 }
 
-// Песня на русском: кириллица в названии, нике или издателе, либо метки русского рэпа и попа.
+// Песня на русском: кириллица в названии, нике, издателе или названии релиза, либо метки русского рэпа и попа.
 // Инструменталы остаются: слов в них нет. Украинский, белорусский и казахский по своим буквам без ы, э, ъ, ё не считаются
 export function russianTrack(track: WaveTrack): boolean {
     if (!track) return false;
     if (trackLang(track) === 'inst') return false;
-    const text = [track.title ?? '', track.user?.username ?? '', track.publisher_metadata?.artist ?? ''].join(' ');
+    const publisher = track.publisher_metadata as (WaveTrack['publisher_metadata'] & { release_title?: string; album_title?: string }) | undefined;
+    const text = [track.title ?? '', track.user?.username ?? '', publisher?.artist ?? '', publisher?.release_title ?? '', publisher?.album_title ?? ''].join(' ');
     if (/\p{Script=Cyrillic}/u.test(text)) {
         const russianOnly = /[ыэъё]/iu.test(text);
         const otherCyrillic = /[іїєґўәғқңөұүһ]/iu.test(text);
@@ -55,7 +56,28 @@ export function russianTrack(track: WaveTrack): boolean {
     }
     const tags: string[] = [normalizeTag(track.genre ?? '')];
     for (const match of (track.tag_list ?? '').matchAll(/"([^"]+)"|(\S+)/g)) tags.push(normalizeTag(match[1] ?? match[2] ?? ''));
-    return tags.some((key) => key.length >= 4 && (key.startsWith('russian') || key.startsWith('русск') || key === 'rusrap' || key === 'ruspop' || key === 'rurap' || key === 'русрэп' || key === 'рускийрэп'));
+    return tags.some((key) =>
+        key === 'ru' ||
+        key === 'rus' ||
+        (key.length >= 4 &&
+            (key.startsWith('russian') ||
+                key.startsWith('русск') ||
+                key === 'russkiy' ||
+                key === 'rusrap' ||
+                key === 'ruspop' ||
+                key === 'rusrock' ||
+                key === 'rushiphop' ||
+                key === 'rusphonk' ||
+                key === 'rurap' ||
+                key === 'rupop' ||
+                key === 'rurock' ||
+                key === 'ruhiphop' ||
+                key === 'ruphonk' ||
+                key === 'русрэп' ||
+                key === 'рускийрэп' ||
+                key === 'рурэп' ||
+                key === 'руреп')),
+    );
 }
 
 // Подходит ли трек под языковое условие плана: «без русского» и «на английском» отсекают, «на русском» только поднимает

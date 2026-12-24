@@ -33,9 +33,13 @@ const INVOKE_CHANNELS = new Set([
     'ai-config:get',
     'ai-config:set',
     'ai-config:test',
+    'youtube:status',
+    'youtube:import-browser',
+    'youtube:import-file',
+    'youtube:import-clipboard',
 ]);
 
-const ON_CHANNELS = new Set(['ui-mode-changed', 'settings-section', 'presence-preview-update', 'discord-incognito-changed', 'accounts-updated', 'update-state', 'wave-exclusions-changed', 'backup-state-changed', 'site-state-changed', 'effects-mode-changed', 'appearance-beat-changed']);
+const ON_CHANNELS = new Set(['ui-mode-changed', 'settings-section', 'presence-preview-update', 'discord-incognito-changed', 'accounts-updated', 'update-state', 'wave-exclusions-changed', 'backup-state-changed', 'site-state-changed', 'effects-mode-changed', 'appearance-beat-changed', 'youtube-status-changed']);
 
 function isHttpsUrl(value: string): boolean {
     try {

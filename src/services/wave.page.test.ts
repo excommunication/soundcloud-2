@@ -5154,6 +5154,27 @@ it('«Без RU» стоит в ряду управления волны ряд�
     expect(document.querySelector('#sc-wave .scw-noru')?.getAttribute('aria-pressed')).toBe('false');
 });
 
+it('«Без RU» на превью главной убирает русские треки и добирает нерусские вместо пустого блока', async () => {
+    const mixed = (seed: number): WaveTrack[] =>
+        Array.from({ length: 8 }, (_, i) => ({
+            id: seed * 1000 + i,
+            kind: 'track',
+            user_id: seed * 10 + i,
+            duration: 200000,
+            title: i % 2 === 0 ? 'Песня ' + seed + '-' + i : 'Track ' + seed + '-' + i,
+            policy: 'ALLOW',
+        }));
+    fakeSite(mixed, siteExtra);
+    fakeExclusions();
+    window.eval(waveScript());
+    await vi.advanceTimersByTimeAsync(100);
+    (window as unknown as { __scWaveNoRussian: (value: boolean) => void }).__scWaveNoRussian(true);
+    await vi.advanceTimersByTimeAsync(200);
+    const titles = [...document.querySelectorAll('#sc-wave .scw-tile[data-track]')].map((node) => node.textContent ?? '');
+    expect(titles.length).toBeGreaterThan(0);
+    expect(titles.every((text) => !/[а-яё]/i.test(text))).toBe(true);
+});
+
 it('общее поле шапки: __scVibeRun ведёт разбор запроса, ход и итог видны над блоком волны, пустой запрос не принимается', async () => {
     const phonk = Array.from({ length: 12 }, (_, i): WaveTrack => ({
         id: 7001 + i, kind: 'track', title: 'Phonk gym ' + i, genre: 'phonk', duration: 200000, user_id: 800 + i, playback_count: 500000, created_at: new Date().toISOString(),
