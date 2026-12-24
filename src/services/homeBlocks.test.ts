@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { HOME_BLOCK_KEYS, homeBlockDefaults, homeBlocksCss, installHomePage, isHomeBlockKey } from './homeBlocks';
+import { HOME_BLOCK_KEYS, HOME_SHELF_CSS, homeBlockDefaults, homeBlocksCss, installHomePage, isHomeBlockKey } from './homeBlocks';
 
 const page = window as Window & { __scSiteTranslation?: { language: string } };
 
@@ -138,4 +138,15 @@ it('снимает метку главной на другой странице 
     await vi.waitFor(() => expect(document.documentElement.hasAttribute('data-sc-home')).toBe(true));
     window.dispatchEvent(new Event('pagehide'));
     expect(document.documentElement.hasAttribute('data-sc-home')).toBe(false);
+});
+
+it('полки главной не режут подписи: предел высоты сайта снят, на других страницах он остаётся', () => {
+    document.head.innerHTML = '<style>.tileGallery__sliderPanel:not(:has(.artistConnectItem)){max-height:208px}</style><style>' + HOME_SHELF_CSS + '</style>';
+    document.body.innerHTML = '<div class="tileGallery"><div class="tileGallery__sliderPanel"></div></div>';
+    const panel = document.querySelector('.tileGallery__sliderPanel')!;
+    document.documentElement.removeAttribute('data-sc-home');
+    expect(getComputedStyle(panel).maxHeight).toBe('208px');
+    document.documentElement.setAttribute('data-sc-home', '');
+    expect(getComputedStyle(panel).maxHeight).toBe('none');
+    document.documentElement.removeAttribute('data-sc-home');
 });

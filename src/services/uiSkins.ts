@@ -177,7 +177,7 @@ function vinylCapsule(): string[] {
         `${BAR} .playControls__elements>.playControls__soundBadge{flex:1 1 0!important;min-width:270px!important;max-width:none!important}`,
         `${BAR} .playControls__elements{width:100%!important;max-width:none!important;height:100%!important;padding:0!important;margin:0!important}`,
         // Линия трека внутри капсулы, в ряду с кнопками: прошло, линия, длительность. У скруглённой кромки ей негде лечь ровно
-        `html body .playControls .playControls__elements>.playControls__timeline{flex:1 1 0!important;min-width:140px!important;margin:0 20px 0 8px!important}`,
+        `html body .playControls .playControls__elements>.playControls__timeline{flex:1 1 0!important;min-width:140px!important;margin:0 4px 0 8px!important}`,
         `${BAR} .playbackTimeline{width:100%!important;gap:10px}`,
         `${BAR} .playbackTimeline__progressWrapper{position:relative!important;inset:auto!important;flex:1 1 0;min-width:0;height:24px!important}`,
         `${BAR} :is(.playbackTimeline__progressBackground,.playbackTimeline__progressBar){top:50%!important;bottom:auto!important;margin-top:-1.5px!important;border-radius:999px!important;transform-origin:50% 50%}`,

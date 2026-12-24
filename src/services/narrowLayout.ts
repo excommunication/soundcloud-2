@@ -37,15 +37,15 @@ export const NARROW_CSS = [
     `@media (prefers-reduced-motion:reduce){${ACTIONS}>button.sca-more{transition:none;transform:none}}`,
     // Кнопка эффектов на месте, пока скрипт бара не убрал её в «…» (sca-tidy выше её перебивает)
     `${BAR} button.sca-fx{display:inline-grid!important;flex:none!important}`,
-    // Нижний бар по смыслу, слева направо (2.15.12): транспорт · прогресс · название трека с лайком, «Не нравится», очередью и «…» ·
-    // разделитель · режим роликов и громкость. Блок громкости растворяется (contents), чтобы ролики и громкость встали за разделитель
-    // через order. «С другом» и эффекты стоят последними и видны только без «…»
+    // Нижний бар по смыслу, слева направо: транспорт · прогресс и громкость у его конца (2.17.2, раньше у правого края) · название
+    // трека с лайком, «Не нравится», очередью и «…» · разделитель · режим роликов. Блок громкости растворяется (contents), чтобы
+    // ползунок встал сразу за прогрессом через order. «С другом» и эффекты стоят последними и видны только без «…»
     `html.scv-bar-on body .playControls .playControls__volume{display:contents!important}`,
     `${BAR} .playControls__elements>.playControls__timeline{order:2}`,
-    `${BAR} .playControls__elements>.playControls__soundBadge{order:3}`,
-    `${BAR} .sca-bar-sep{order:4}`,
-    `${BAR} .scc-open{order:5}`,
-    `${BAR} .scv[data-kind="bar"]{order:6}`,
+    `${BAR} .scv[data-kind="bar"]{order:3;align-self:center;margin:0 12px 0 0}`,
+    `${BAR} .playControls__elements>.playControls__soundBadge{order:4}`,
+    `${BAR} .sca-bar-sep{order:5}`,
+    `${BAR} .scc-open{order:6}`,
     `${BAR} .scj-chip.bar{order:7}`,
     `${BAR} button.sca-fx{order:8}`,
     // Одинаковые круглые кнопки 32 px с одинаковыми отступами

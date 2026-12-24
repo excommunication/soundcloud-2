@@ -125,17 +125,15 @@ describe('плеер: лишние кнопки уходят в меню «…»
         expect(aurora).toContain("classList.add('sca-tidy')");
         expect(aurora).toContain("classList.remove('sca-tidy')");
     });
-    it('правая группа бара: за разделителем ролики и громкость, «С другом» и эффекты последними (без «…» видны)', () => {
+    it('бар: громкость сразу за прогрессом, за разделителем ролики, «С другом» и эффекты последними (без «…» видны)', () => {
         const order = (selector: string) => {
             const at = NARROW_CSS.indexOf(selector + '{order:');
             return at < 0 ? Number.NaN : parseInt(NARROW_CSS.slice(at + selector.length + 7), 10);
         };
-        const seq = [order('.playControls__elements>.playControls__soundBadge'), order('.sca-bar-sep'), order('.scc-open'), order('.scv[data-kind="bar"]'), order('.scj-chip.bar'), order('button.sca-fx')];
+        const seq = [order('.playControls__elements>.playControls__timeline'), order('.scv[data-kind="bar"]'), order('.playControls__elements>.playControls__soundBadge'), order('.sca-bar-sep'), order('.scc-open'), order('.scj-chip.bar'), order('button.sca-fx')];
         expect(seq.every(Number.isFinite)).toBe(true);
         expect([...seq].sort((x, y) => x - y)).toEqual(seq);
         expect(new Set(seq).size).toBe(seq.length);
-        // 2.15.12: громкость за разделителем справа от названия, название трека правее прогресса
-        expect(order('.playControls__elements>.playControls__timeline')).toBeLessThan(seq[0]);
         expect(NARROW_CSS).toContain('.playControls__volume{display:contents!important}');
         // Одинаковые круглые кнопки, ни одна не прячется по ширине окна
         expect(NARROW_CSS).toContain('html body .playControls .scj-chip.bar,html body .playControls .scc-open,html body .playControls button.sca-fx{display:inline-grid!important;flex:none!important;width:32px!important;height:32px!important');

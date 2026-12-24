@@ -12,7 +12,7 @@ import { AdblockService } from './services/adblockService';
 import { ViewStyles } from './services/viewStyles';
 import { ARTIST_TOOLS_CSS, pageFeaturesScript } from './services/pageFeatures';
 import { fullShuffleScript } from './services/fullShuffle';
-import { homeBlockDefaults, homeBlocksCss, homePageScript, isHomeBlockKey } from './services/homeBlocks';
+import { HOME_SHELF_CSS, homeBlockDefaults, homeBlocksCss, homePageScript, isHomeBlockKey } from './services/homeBlocks';
 import { waveQuietScript, waveScript } from './services/wave';
 import { quietOptionsOf, type QuietOptions } from './services/wave/quiet';
 import { pageMotionScript } from './services/pageMotion';
@@ -2255,6 +2255,7 @@ const viewStyles = new ViewStyles();
 function hiddenBlocksCSS(): string {
     return [
         homeBlocksCss((key) => homeBlockShown(key, currentUiMode(), currentAddons(), (k) => store.get(k))),
+        HOME_SHELF_CSS,
         store.get('hideArtistUpsells', true) ? ARTIST_TOOLS_CSS : '',
         // Шапка сайта на месте, но без Go+, входа для артистов и загрузки
         '.header .header__fanUpsell,.header .header__forArtistsButton,.header .header__soundInput{display:none!important}',

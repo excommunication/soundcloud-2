@@ -63,6 +63,9 @@ export function homeBlocksCss(isShown: (key: HomeBlockKey) => boolean): string {
     return hidden.length ? hidden.join(',') + '{display:none!important}' : '';
 }
 
+/** Полки сайта: предел высоты рассчитан на его ступени ширины, а у нас плитки растут вместе с окном, и низ подписей срезало */
+export const HOME_SHELF_CSS = 'html[data-sc-home] .tileGallery .tileGallery__sliderPanel{max-height:none!important}';
+
 interface HomeWindow extends Window {
     __disposeHomePage?: () => void;
     __scSiteTranslation?: { language?: string };
