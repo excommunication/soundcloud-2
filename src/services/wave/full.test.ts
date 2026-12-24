@@ -34,17 +34,40 @@ describe('installFull', () => {
 
     it('включает кнопку на странице закрытого трека внутри .fullListenHero без ссылки и берёт путь из location.pathname', async () => {
         vi.useFakeTimers();
-        document.body.innerHTML = '<div class="fullListenHero"><button class="sc-button-play sc-button-disabled" disabled aria-disabled="true"></button></div>';
+        document.body.innerHTML = '<div class="fullListenHero"><button class="sc-button-play sc-button-disabled" disabled aria-disabled="true" tabindex="-1"></button></div>';
         const lookup = vi.fn(async () => ({ id: 42, title: 'Abracadabra', policy: 'BLOCK', user: { username: 'Lady Gaga' }, duration: 224000 }));
         const resolve = vi.fn(async () => ({ url: 'https://rr1.googlevideo.com/audio' }));
         const section = installFull({ player: () => null, disposed: () => false, lookup, resolve });
         try {
-            await vi.advanceTimersByTimeAsync(2600);
+            await vi.advanceTimersByTimeAsync(10);
             expect(lookup).toHaveBeenCalledWith('/lady-gaga/abracadabra');
-            await vi.advanceTimersByTimeAsync(2600);
             const btn = document.querySelector('button')!;
             expect(btn.hasAttribute('disabled')).toBe(false);
+            expect(btn.hasAttribute('aria-disabled')).toBe(false);
+            expect(btn.getAttribute('tabindex')).toBe('0');
+            expect(btn.classList.contains('sc-button-disabled')).toBe(false);
             expect(btn.getAttribute('data-sc-blocked')).toBe('/lady-gaga/abracadabra');
+        } finally {
+            section.dispose();
+        }
+    });
+
+    it('разблокирует отключённую кнопку Go+ (SNIP) трека с абсолютной ссылкой в списке', async () => {
+        vi.useFakeTimers();
+        document.body.innerHTML =
+            '<div class="soundList__item"><a class="soundTitle__title" href="https://soundcloud.com/artist/go-track?si=1">Go Track</a>' +
+            '<button class="sc-button-play disabled m-disabled" disabled aria-disabled="true"></button></div>';
+        const lookup = vi.fn(async () => ({ id: 77, title: 'Go Track', policy: 'SNIP', user: { username: 'Artist' }, duration: 30000, full_duration: 210000 }));
+        const resolve = vi.fn(async () => ({ url: 'https://rr1.googlevideo.com/audio' }));
+        const section = installFull({ player: () => null, disposed: () => false, lookup, resolve });
+        try {
+            await vi.advanceTimersByTimeAsync(10);
+            expect(lookup).toHaveBeenCalledWith('/artist/go-track');
+            const btn = document.querySelector('button')!;
+            expect(btn.hasAttribute('disabled')).toBe(false);
+            expect(btn.classList.contains('disabled')).toBe(false);
+            expect(btn.classList.contains('m-disabled')).toBe(false);
+            expect(btn.getAttribute('data-sc-blocked')).toBe('/artist/go-track');
         } finally {
             section.dispose();
         }

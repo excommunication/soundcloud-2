@@ -133,37 +133,57 @@ export function installFull(core: FullCore): FullSection {
         el.src = url;
         el.load();
     }
-    // Закрытые в стране треки: кнопка «играть» у них отключена сайтом. Включаем её и по клику ставим тот же полный поток
-    // с YouTube на собственный аудиоэлемент (плеер сайта такой трек не играет вовсе)
+    // Закрытые в стране и Go+ треки: если сайт отключил кнопку «играть», включаем её сразу и по клику ставим полный поток
+    // с YouTube на собственный аудиоэлемент (плеер сайта закрытый трек не играет вовсе)
     const PLAY_BUTTON = '.sc-button-play, .playButton, .sc-button-startstop, button[class*="playButton"], button[class*="PlayButton"]';
     const ITEM = '.soundList__item, .searchItem__trackItem, .trackItem, .compactTrackList__item, .playableTile, .soundBadge, .sound, .listenEngagement, .fullListenHero, .l-listen-hero';
     const TRACK_PAGE_ITEM = '.listenEngagement, .fullListenHero, .l-listen-hero';
-    const TRACK_LINK = 'a.soundTitle__title, a.trackItem__trackTitle, a.playableTile__mainHeading, a.playableTile__heading, a.sound__coverArt, a.playableTile__artworkLink';
+    const TRACK_LINK = 'a.soundTitle__title, a.trackItem__trackTitle, a.playableTile__mainHeading, a.playableTile__heading, a.sound__coverArt, a.playableTile__artworkLink, a.sc-link-primary';
     const blockedByPath = new Map<string, ReturnType<typeof trackOf> | null>();
     const lookups = new Set<string>();
+    const shouldUnlock = (track: { policy?: string; streamable?: boolean } | null | undefined): boolean =>
+        !!track && (isBlockedTrack(track) || track.policy === 'SNIP');
     const pathOf = (button: Element): string => {
         const item = button.closest(ITEM);
         const link = item?.querySelector<HTMLAnchorElement>(TRACK_LINK);
         // На странице самого трека кнопка лежит внутри .fullListenHero / .listenEngagement без ссылки: берём location.pathname
         const href = link?.getAttribute('href') ?? (!item || item.matches(TRACK_PAGE_ITEM) ? location.pathname : '');
-        const match = /^\/([a-z0-9_-]{1,100})\/([a-z0-9_-]{1,255})\/?$/i.exec((href ?? '').split(/[?#]/)[0]);
+        const clean = (href ?? '').replace(/^https?:\/\/(?:www\.|m\.)?soundcloud\.com/i, '').split(/[?#]/)[0];
+        const match = /^\/([a-z0-9_-]{1,100})\/([a-z0-9_-]{1,255})\/?$/i.exec(clean);
         return match ? '/' + match[1].toLowerCase() + '/' + match[2].toLowerCase() : '';
     };
+    function unlockButton(button: HTMLElement, path: string): void {
+        button.removeAttribute('disabled');
+        button.removeAttribute('aria-disabled');
+        button.removeAttribute('inert');
+        if (button.getAttribute('tabindex') === '-1') button.setAttribute('tabindex', '0');
+        button.classList.remove('sc-button-disabled', 'disabled', 'm-disabled');
+        button.setAttribute('data-sc-blocked', path);
+        button.style.pointerEvents = 'auto';
+        button.style.opacity = '1';
+        button.style.cursor = 'pointer';
+    }
     function lookupBlocked(path: string): void {
         if (!path || lookups.has(path) || !core.lookup) return;
         lookups.add(path);
         void core
             .lookup(path)
             .then((track) => {
-                const blocked = !!track && typeof track.id === 'number' && isBlockedTrack(track);
-                blockedByPath.set(path, blocked ? (track as NonNullable<ReturnType<typeof trackOf>>) : null);
+                const unlock = !!track && typeof track.id === 'number' && shouldUnlock(track);
+                blockedByPath.set(path, unlock ? (track as NonNullable<ReturnType<typeof trackOf>>) : null);
+                if (unlock && !core.disposed()) enableBlockedButtons();
             })
             .catch(() => lookups.delete(path));
     }
-    // Кнопки закрытых треков: сайт ставит disabled, из-за этого клик не доходит ни до кого
+    // Кнопки закрытых и отключённых Go+ треков: сайт ставит disabled / aria-disabled / sc-button-disabled / disabled
     function enableBlockedButtons(): void {
         for (const button of document.querySelectorAll<HTMLElement>(PLAY_BUTTON)) {
-            const off = button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true' || button.classList.contains('sc-button-disabled');
+            const off =
+                button.hasAttribute('disabled') ||
+                button.getAttribute('aria-disabled') === 'true' ||
+                button.classList.contains('sc-button-disabled') ||
+                button.classList.contains('disabled') ||
+                button.classList.contains('m-disabled');
             if (!off && !button.hasAttribute('data-sc-blocked')) continue;
             const path = pathOf(button);
             if (!path) continue;
@@ -175,12 +195,7 @@ export function installFull(core: FullCore): FullSection {
                 button.removeAttribute('data-sc-blocked');
                 continue;
             }
-            button.removeAttribute('disabled');
-            button.removeAttribute('aria-disabled');
-            button.classList.remove('sc-button-disabled');
-            button.setAttribute('data-sc-blocked', path);
-            button.style.pointerEvents = 'auto';
-            button.style.opacity = '1';
+            unlockButton(button, path);
         }
     }
     async function playBlocked(path: string): Promise<void> {
@@ -212,6 +227,11 @@ export function installFull(core: FullCore): FullSection {
         void playBlocked(path);
     };
     document.addEventListener('click', onClick, true);
+    try {
+        enableBlockedButtons();
+    } catch (error) {
+        console.warn('Полный трек: первичный проход не удался', error);
+    }
     const timer = setInterval(() => {
         try {
             step();
