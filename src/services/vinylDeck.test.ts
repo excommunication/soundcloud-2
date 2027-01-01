@@ -89,7 +89,7 @@ describe('стили', () => {
 describe('скорость', () => {
     it('три скорости словами, выбранная отмечена и видна без мыши', () => {
         install();
-        const names = Array.from(document.querySelectorAll('.vd-rpm button'), (node) => node.textContent);
+        const names = Array.from(document.querySelectorAll('.vd-rpm [role="radio"]'), (node) => node.textContent);
         expect(names).toEqual(['slowed', '33', 'sped up']);
         const checked = (): string[] => Array.from(document.querySelectorAll('.vd-rpm [aria-checked="true"]'), (node) => node.textContent ?? '');
         expect(checked()).toEqual(['33']);
@@ -98,6 +98,25 @@ describe('скорость', () => {
         expect(speed).toBe(0.85);
         expect(checked()).toEqual(['slowed']);
         expect(q('.vd-rpm').classList.contains('vd-odd')).toBe(true);
+    });
+    it('реверб рядом со скоростью: включается сразу и запоминается клиентом', () => {
+        let reverb = 0;
+        const command = vi.fn();
+        const fx = { set: vi.fn(), output: () => null, state: () => ({ bands: [], reverb }), toggleReverb: () => (reverb = reverb ? 0 : 35) > 0 };
+        Object.assign(window, { __scSoundFx: fx, soundcloudAPI: { command } });
+        try {
+            install();
+            const button = document.querySelector<HTMLElement>('.vd-rpm [aria-pressed]')!;
+            expect([button.textContent, button.getAttribute('aria-pressed')]).toEqual(['реверб', 'false']);
+            button.click();
+            expect(button.getAttribute('aria-pressed')).toBe('true');
+            expect(q('.vd-rpm').classList.contains('vd-odd')).toBe(true);
+            button.click();
+            expect(command.mock.calls).toEqual([['reverb-on'], ['reverb-off']]);
+        } finally {
+            Reflect.deleteProperty(window, '__scSoundFx');
+            Reflect.deleteProperty(window, 'soundcloudAPI');
+        }
     });
 });
 

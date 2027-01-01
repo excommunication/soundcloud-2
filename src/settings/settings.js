@@ -47,7 +47,7 @@ async function initializeSettings() {
 
     // Раздел открывают левая панель (settings-section от main) и список на самой странице, когда панели нет.
     // Вкладка показывает свой раздел и части с data-tab: редкое лежит под ним в раскрывающихся блоках
-    const navButtons = [...document.querySelectorAll('.nav-list button')];
+    const navButtons = [...document.querySelectorAll('.nav-list button[data-target]')];
     const sections = [...document.querySelectorAll('.section')];
     const tabOf = (section) => section.dataset.tab || section.id;
     function showTab(tab) {
@@ -243,6 +243,7 @@ async function initializeSettings() {
     document.getElementById('openReleasePage').addEventListener('click', () => {
         ipcRenderer.invoke('open-release-page').catch((error) => console.error('Не удалось открыть страницу релиза:', error));
     });
+    for (const button of document.querySelectorAll('.open-news')) button.addEventListener('click', () => shell.openExternal('https://t.me/soundclaude2'));
     ipcRenderer.on('update-state', (_, state) => renderUpdateState(state));
     ipcRenderer
         .invoke('get-update-state')
@@ -556,6 +557,41 @@ async function initializeSettings() {
     document.getElementById('crossfadeSeconds')?.addEventListener('change', (e) => {
         ipcRenderer.send('setting-changed', { key: 'crossfadeSeconds', value: Number(e.target.value) });
     });
+    // Эквалайзер и реверб: объект целиком. Полосы видны только у «Своего», он начинается с того, что играло до него
+    const EQ = { flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], bass: [6, 6, 5, 2, 0, 0, 0, 0, 0, 0], voice: [-3, -2, -1, 0, 2, 3, 3, 2, 0, -1], bright: [0, 0, 0, 0, 0, 1, 2, 3, 5, 5], soft: [2, 2, 1, 0, 0, -1, -2, -4, -5, -6] };
+    const eqPreset = document.getElementById('eqPreset');
+    const eqBands = [...document.querySelectorAll('[data-band]')];
+    const reverb = document.getElementById('reverb');
+    const sound = { bands: [...(initial.soundFx?.bands || EQ.flat)], reverb: initial.soundFx?.reverb || 0 };
+    function paintSound() {
+        eqBands.forEach((input, index) => {
+            input.value = String(sound.bands[index]);
+            input.style.setProperty('--fill', ((sound.bands[index] + 12) / 24) * 100 + '%');
+            input.title = (sound.bands[index] > 0 ? '+' : '') + sound.bands[index] + ' dB';
+        });
+        document.getElementById('eqBands').hidden = eqPreset.value !== 'own';
+        reverb.value = String(sound.reverb);
+        reverb.style.setProperty('--fill', sound.reverb + '%');
+        document.getElementById('reverbOut').textContent = sound.reverb ? String(sound.reverb) : tr('нет');
+    }
+    function saveSound() {
+        paintSound();
+        ipcRenderer.send('setting-changed', { key: 'soundFx', value: { bands: [...sound.bands], reverb: sound.reverb } });
+    }
+    eqPreset.value = Object.keys(EQ).find((name) => EQ[name].every((gain, index) => gain === sound.bands[index])) || 'own';
+    paintSound();
+    eqPreset.addEventListener('change', () => {
+        if (EQ[eqPreset.value]) sound.bands = [...EQ[eqPreset.value]];
+        saveSound();
+    });
+    eqBands.forEach((input, index) => input.addEventListener('input', () => {
+        sound.bands[index] = Number(input.value);
+        saveSound();
+    }));
+    reverb.addEventListener('input', () => {
+        sound.reverb = Number(reverb.value);
+        saveSound();
+    });
     document.getElementById('reduceMotion')?.addEventListener('change', (e) => {
         document.documentElement.classList.toggle('reduce-motion', e.target.checked);
         ipcRenderer.send('setting-changed', { key: 'reduceMotion', value: e.target.checked });
@@ -641,6 +677,7 @@ async function initializeSettings() {
         loadWaveExclusions();
         loadBackupState();
         updatePreview(lastPreview);
+        paintSound();
     });
 
     // Блоки главной и волна на главной прячутся сразу, без перезагрузки

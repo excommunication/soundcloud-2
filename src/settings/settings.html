@@ -30,6 +30,7 @@
                     <button data-target="soundcloud"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.5 9.6 4.5 4.5 0 0 0 7 18.5z" /></svg><span class="nav-label">SoundCloud</span></button>
                     <button data-target="discord"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="5.5" /><path d="M7.5 10v4M5.5 12h4M15.5 11.2h.01M18 13h.01" /></svg><span class="nav-label">Discord</span></button>
                     <button data-target="general" id="clientNav"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg><span class="nav-label">Клиент</span><span class="nav-dot" aria-hidden="true"></span></button>
+                    <button class="open-news" title="t.me/soundclaude2"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 3 11.2l6 2.3L11.4 20 21 4zM9 13.5 21 4" /></svg><span class="nav-label">Новости в Telegram</span></button>
                 </nav>
                 <div class="page-body">
                     <section class="section active" id="look">
@@ -154,6 +155,31 @@
                                 <option value="12">12 с</option>
                             </select>
                         </div>
+                        <div class="group">Звук</div>
+                        <div class="row">
+                            <span class="text">Эквалайзер</span>
+                            <select id="eqPreset" class="input" aria-label="Эквалайзер" data-segmented>
+                                <option value="flat">Ровно</option>
+                                <option value="bass">Бас</option>
+                                <option value="voice">Голос</option>
+                                <option value="bright">Ярче</option>
+                                <option value="soft">Мягче</option>
+                                <option value="own">Свой</option>
+                            </select>
+                        </div>
+                        <div class="eq-bands" id="eqBands" role="group" aria-label="Полосы эквалайзера" hidden>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="31 Гц" /><span aria-hidden="true">31</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="62 Гц" /><span aria-hidden="true">62</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="125 Гц" /><span aria-hidden="true">125</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="250 Гц" /><span aria-hidden="true">250</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="500 Гц" /><span aria-hidden="true">500</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="1к Гц" /><span aria-hidden="true">1к</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="2к Гц" /><span aria-hidden="true">2к</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="4к Гц" /><span aria-hidden="true">4к</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="8к Гц" /><span aria-hidden="true">8к</span></label>
+                                <label><input type="range" min="-12" max="12" step="1" value="0" data-band aria-label="16к Гц" /><span aria-hidden="true">16к</span></label>
+                        </div>
+                        <div class="row range-row"><span class="text"><span>Реверб</span><span class="hint">Эхо большого зала. Со slowed звучит лучше всего</span></span><input type="range" min="0" max="100" step="5" id="reverb" aria-label="Реверб" /><output id="reverbOut" data-no-i18n></output></div>
                         <label class="row" id="likeSoundRow"><span class="text"><span>Звук лайка</span><span class="hint">Мягкий колокольчик на лайк и тихая нота на дизлайк</span></span><span class="toggle"><input type="checkbox" data-fx="likeSound" /><span class="slider"></span></span></label>
                     </section>
 
@@ -628,6 +654,7 @@
                         <button id="installUpdate" class="text-btn" hidden>Установить и перезапустить</button>
                         <button id="checkUpdates" class="text-btn">Проверить сейчас</button>
                         <button id="openReleasePage" class="text-btn">Страница релиза</button>
+                        <button class="text-btn open-news" title="t.me/soundclaude2">Новости в Telegram</button>
                     </span>
                 </div>
             </footer>

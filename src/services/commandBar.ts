@@ -3,12 +3,14 @@
 // Пока строка закрыта, нет ни узлов, ни обработчиков, ни таймеров: всё создаётся при открытии
 import { BRAINROT_WORDS } from './brainrot';
 import type { DeckBridge, DeckNow, DeckTrack } from './deck';
+import type { SoundFxBridge } from './soundFx';
 import { pastedLink } from './searchLink';
 
 interface CommandBarWindow extends Window {
     __scCommandBar?: { toggle(): void };
     __scCommandBarOff?: () => void;
     __scDeck?: DeckBridge;
+    __scSoundFx?: SoundFxBridge;
     __scCrate?: { toggle?(): void };
     __scVolume?: (value: number) => unknown;
     __scNavigate?: (path: string) => unknown;
@@ -105,6 +107,12 @@ export function installCommandBar(parseLink: (text: string) => string | null, se
             if (rate !== 0.85) add('slowed', 'Скорость: slowed', 'Speed: slowed', () => deck()?.speed(0.85), undefined, ['Замедлить', 'Медленнее', 'Slowed']);
             if (rate !== 1) add('speed-33', 'Скорость: обычная', 'Speed: normal', () => deck()?.speed(1), undefined, ['33', 'Normal']);
             if (rate !== 1.2) add('sped-up', 'Скорость: sped up', 'Speed: sped up', () => deck()?.speed(1.2), undefined, ['Ускорить', 'Быстрее', 'Nightcore', 'Sped up']);
+        }
+        const fx = host.__scSoundFx;
+        if (fx) {
+            const echo = fx.state().reverb > 0;
+            add('reverb', echo ? 'Реверб: выключить' : 'Реверб: включить', echo ? 'Reverb: off' : 'Reverb: on', () => client(fx.toggleReverb() ? 'reverb-on' : 'reverb-off'), undefined, ['Эхо', 'Зал', 'Reverb', 'slowed reverb']);
+            add('equalizer', 'Эквалайзер', 'Equalizer', () => client('sound'), undefined, ['Звук', 'Бас', 'Sound', 'Bass', 'EQ']);
         }
         add('jam', 'Джем', 'Jam', () => client('jam'), 'Ctrl+Shift+J', ['С другом', 'Together']);
         add('likes', 'Мои лайки', 'My likes', () => go('/you/likes'));

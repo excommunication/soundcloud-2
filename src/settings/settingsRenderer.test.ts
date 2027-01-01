@@ -66,6 +66,39 @@ it('загружает настройки из IPC, Esc и F1 закрывают
     expect(send).toHaveBeenCalledWith('toggle-settings');
 });
 
+it('«Новости в Telegram» открывает канал в браузере и не переключает раздел', async () => {
+    await openSettings({ siteLanguage: 'ru' });
+    const { settingsAPI } = window as unknown as { settingsAPI: { openExternal: ReturnType<typeof vi.fn> } };
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.open-news')];
+    // В меню разделов и рядом с обновлениями: второе место для тех, у кого меню заменяет левая панель
+    expect(buttons.map((button) => !!button.closest('.nav-list'))).toEqual([true, false]);
+    for (const button of buttons) button.click();
+    expect(settingsAPI.openExternal.mock.calls).toEqual([['https://t.me/soundclaude2'], ['https://t.me/soundclaude2']]);
+    expect(document.querySelector('.nav-list [aria-current="true"]')?.getAttribute('data-target')).toBe('look');
+});
+
+it('эквалайзер: готовый звук одним щелчком, полосы только у «Своего», реверб рядом', async () => {
+    const { send } = await openSettings({ siteLanguage: 'ru', soundFx: { bands: [6, 6, 5, 2, 0, 0, 0, 0, 0, 0], reverb: 20 } });
+    const pick = (name: string): void => document.querySelector<HTMLButtonElement>(`#music .segment[data-value="${name}"]`)!.click();
+    const chosen = (): string | undefined => document.querySelector<HTMLElement>('#music .segment[aria-checked="true"]')?.dataset.value;
+    const bands = document.getElementById('eqBands')!;
+    expect([chosen(), bands.hidden, document.getElementById('reverbOut')!.textContent]).toEqual(['bass', true, '20']);
+    pick('own');
+    expect(bands.hidden).toBe(false);
+    const inputs = [...document.querySelectorAll<HTMLInputElement>('[data-band]')];
+    expect(inputs.map((input) => Number(input.value))).toEqual([6, 6, 5, 2, 0, 0, 0, 0, 0, 0]);
+    inputs[9].value = '-4';
+    inputs[9].dispatchEvent(new Event('input'));
+    expect(send).toHaveBeenLastCalledWith('setting-changed', { key: 'soundFx', value: { bands: [6, 6, 5, 2, 0, 0, 0, 0, 0, -4], reverb: 20 } });
+    pick('flat');
+    expect(bands.hidden).toBe(true);
+    const reverb = document.getElementById('reverb') as HTMLInputElement;
+    reverb.value = '0';
+    reverb.dispatchEvent(new Event('input'));
+    expect(send).toHaveBeenLastCalledWith('setting-changed', { key: 'soundFx', value: { bands: Array(10).fill(0), reverb: 0 } });
+    expect(document.getElementById('reverbOut')!.textContent).toBe('нет');
+});
+
 it('сайт поменялся: строка в разделе диагностики, после находки пропадает', async () => {
     const { emit } = await openSettings({ siteState: { player: false, api: true, sound: true, translation: true } });
     const status = document.getElementById('siteStatus') as HTMLElement;
@@ -392,7 +425,7 @@ it('волна на главной включается с вкладки «Мо
 
 it('вкладки: у каждого раздела есть кнопка, элементы управления лежат на своих полках', async () => {
     const { send, emit } = await openSettings({ uiMode: 'custom', effectsMode: 'full', reduceMotion: false, jamServer: '' });
-    const targets = [...document.querySelectorAll<HTMLButtonElement>('.nav-list button')].map((button) => button.dataset.target);
+    const targets = [...document.querySelectorAll<HTMLButtonElement>('.nav-list button[data-target]')].map((button) => button.dataset.target);
     expect(targets).toEqual(['look', 'music', 'wave', 'island', 'soundcloud', 'discord', 'general']);
     // Остальные разделы лежат внутри вкладок и все до одного достижимы
     for (const section of document.querySelectorAll<HTMLElement>('section.section')) expect(targets).toContain(section.dataset.tab ?? section.id);

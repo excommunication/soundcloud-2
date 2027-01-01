@@ -18,6 +18,7 @@ const scripts = [
     ['pageMotion', () => load('pageMotion').pageMotionScript(false)],
     ['playbackController', () => '(' + load('playbackController').executePageCommand.toString() + ')({"type":"toggle"});'],
     ['playerArea', () => load('playerArea').playerAreaScript()],
+    ['soundFx', () => load('soundFx').soundFxScript(null)],
     ['taskbarCard', () => load('taskbarCard').taskbarCardScript({ title: 'a', artist: 'b', artwork: '', progress: 0.5, time: '1:05 / 3:40', playing: true, motion: true }, 200, 109, 0)],
     ['uiSkins', () => load('uiSkins').uiScenePageScript('custom', 'vinyl')],
     ['vinylDeck', () => load('vinylDeck').vinylDeckScript(true, { idle: true })],

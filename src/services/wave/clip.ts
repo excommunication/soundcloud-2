@@ -58,6 +58,8 @@ export interface ClipCore {
     disposed(): boolean;
     /** Звуковая цепочка сайта у играющего трека (анализатор волны, звук для записи); null — недоступна */
     audioTap?(): { context: BaseAudioContext; gain: AudioNode } | null;
+    /** Звук после эквалайзера и реверба, каким его слышно: идёт в запись. null, пока обработка выключена */
+    heardTap?(): { context: BaseAudioContext; gain: AudioNode } | null;
     /** Разметка SVG значка с QR-кодом ссылки на репозиторий (кодировщик из wave/qr.ts лежит на странице отдельно от этого раздела) */
     qr?(): string;
     /** Запись ролика: разрешение main на захват кадра и сохранение файла; нет — кнопка записи говорит, что недоступна */
@@ -1416,7 +1418,7 @@ export function installClip(core: ClipCore): ClipSection {
             return;
         }
         // Звук трека: приёмник в цепочке сайта, тот же регулятор, что слышит пользователь (его громкость попадёт в ролик)
-        const first = core.audioTap?.() ?? null;
+        const first = core.heardTap?.() ?? core.audioTap?.() ?? null;
         const context = first?.context as AudioContext | undefined;
         if (!first || !context || typeof context.createMediaStreamDestination !== 'function') toast(T.recNoAudio);
         // Отсчёт 3-2-1: сам кадр ещё не пишется, панели видны
@@ -1478,7 +1480,7 @@ export function installClip(core: ClipCore): ClipSection {
             }
             // Трек сменился, регулятор у звука другой: приёмник переезжает за ним
             timers.push(setInterval(() => {
-                const next = core.audioTap?.() ?? null;
+                const next = core.heardTap?.() ?? core.audioTap?.() ?? null;
                 if (!audioDest || !next || next.gain === audioGain || next.context !== context) return;
                 try {
                     if (audioGain) audioGain.disconnect(audioDest);

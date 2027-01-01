@@ -14,6 +14,7 @@ import { ARTIST_TOOLS_CSS, pageFeaturesScript } from './services/pageFeatures';
 import { fullShuffleScript } from './services/fullShuffle';
 import { HOME_SHELF_CSS, homeBlockDefaults, homeBlocksCss, homePageScript, isHomeBlockKey } from './services/homeBlocks';
 import { waveQuietScript, waveScript } from './services/wave';
+import { SOUND_REVERB, soundFxOf, soundFxScript } from './services/soundFx';
 import { quietOptionsOf, type QuietOptions } from './services/wave/quiet';
 import { pageMotionScript } from './services/pageMotion';
 import { playerAreaScript } from './services/playerArea';
@@ -2186,6 +2187,8 @@ async function init() {
             applyThemeToContent();
 
             // Inject audio monitoring script
+            // Звук раньше всего остального: цепочка сайта собирается уже при нём
+            await contentView.webContents.executeJavaScript(soundFxScript(soundFxOf(store.get('soundFx'))));
             await contentView.webContents.executeJavaScript(audioMonitorScript);
             await contentView.webContents.executeJavaScript(fullShuffleScript(store.get('fullShuffle', true) === true));
             // Плавность раньше волны: волна берёт у неё цвета обложек
@@ -2284,6 +2287,9 @@ async function init() {
             void contentView.webContents.executeJavaScript('window.__scWaveNoRussian && window.__scWaveNoRussian(' + (data.value === true) + ')').catch(console.error);
         } else if (key === 'quietEdges' || key === 'crossfade' || key === 'crossfadeSeconds') {
             void contentView.webContents.executeJavaScript(waveQuietScript(quietOptions())).catch(console.error);
+        } else if (key === 'soundFx') {
+            if (data.value.reverb) lastReverb = data.value.reverb;
+            void contentView.webContents.executeJavaScript(soundFxScript(data.value)).catch(console.error);
         }
         // Предпросмотр карточки в F1 собирает main: шаблоны, стоп-листы, строка под ником, язык чисел
         if (key.startsWith('discord') || key.startsWith('display') || key === 'statusDisplayType' || key === 'trackParserEnabled' || key === 'siteLanguage') sendPresencePreview();
@@ -2390,6 +2396,8 @@ function toggleCommandBar(): void {
     contentView.webContents.focus();
     void contentView.webContents.executeJavaScript('window.__scCommandBar?.toggle()').catch(console.error);
 }
+/** Сила реверба, к которой вернёт кнопка: до перезапуска помнится последняя */
+let lastReverb = SOUND_REVERB;
 /** Команды из строки Ctrl+K: то же, что кнопки шапки, F1 и меню */
 function runPageCommand(name: PageCommand): void {
     switch (name) {
@@ -2399,6 +2407,15 @@ function runPageCommand(name: PageCommand): void {
         case 'kolkhoz':
             void contentView.webContents.executeJavaScript(BRAINROT_SCRIPT).catch((error: unknown) => console.warn('Пасхалка не запустилась:', error));
             return;
+        case 'sound': settingsManager?.open('music'); return;
+        // Страница уже переключила звук сама, здесь он запоминается. Прошлая сила реверба у неё и у нас одна
+        case 'reverb-on':
+        case 'reverb-off': {
+            const saved = soundFxOf(store.get('soundFx'));
+            if (saved.reverb) lastReverb = saved.reverb;
+            store.set('soundFx', { ...saved, reverb: name === 'reverb-on' ? lastReverb : 0 });
+            return;
+        }
         case 'look-default': setUiMode('default'); return;
         case 'look-custom': setUiMode('custom'); return;
         case 'island': {

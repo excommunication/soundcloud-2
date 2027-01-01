@@ -145,6 +145,8 @@ describe('обработчики страницы сайта', () => {
         await ipc.send('soundcloud:command', fakeEvent(), 'settings');
         expect(deps.command).toHaveBeenCalledOnce();
         expect(deps.command).toHaveBeenCalledWith('look-custom');
+        for (const name of ['sound', 'reverb-on', 'reverb-off']) await ipc.send('soundcloud:command', site, name);
+        expect(deps.command).toHaveBeenCalledTimes(4);
     });
     it('ползунок бита: только число от сайта, значение зажимается в 0..100', async () => {
         const { ipc, site, deps } = setup();

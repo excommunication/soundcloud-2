@@ -2,6 +2,7 @@
 // Функции ниже уходят на страницу текстом, поэтому они не ссылаются на импорты и константы модуля,
 // только друг на друга по имени: waveScript кладёт их объявления в одну обёртку со скриптом.
 import type { DeckBridge, DeckTrack } from './deck';
+import type { SoundFxBridge } from './soundFx';
 import type { PlaySignal, TrackMeta } from '../types';
 import type { PlaybackSnapshot, PlaybackProgress, LocalMix, LibraryCatalog } from './playbackStore';
 import { installPlaybackPage } from './playbackPage';
@@ -176,6 +177,7 @@ export interface WaveWindow extends Window {
     /** Запрос из общего поля шапки: волна настраивается по описанию; true, если запрос принят */
     __scVibeRun?: (text: unknown) => boolean;
     __scAudioTap?: () => { context: AudioContext; gain: GainNode } | null;
+    __scSoundFx?: SoundFxBridge;
     __scEnvelope?: () => { id: number; raw: number[] | null; position: number; duration: number; playing: boolean } | null;
     __scQueue?: () => void;
     /** Громкость для острова: число 0..1 ставит её, 'mute' выключает или возвращает звук; возвращает слышимую 0..1 */
@@ -944,6 +946,7 @@ export function installWave(config: WaveConfig, createPlayback: typeof installPl
         },
         // Волна на полосе времени, запись и значок с QR (2.11.0): цепочка звука сайта берётся в момент вызова, она меняется с треком
         audioTap: () => host.__scAudioTap?.() ?? null,
+        heardTap: () => host.__scSoundFx?.output() ?? null,
         get record() {
             return host.soundcloudAPI?.clipRecord;
         },

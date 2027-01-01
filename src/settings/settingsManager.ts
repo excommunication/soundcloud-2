@@ -10,6 +10,7 @@ import type { GpuRuntimeState } from '../services/gpuProcessMode';
 import type { SiteState } from '../services/siteModules';
 import { normalizeAppearance } from '../services/aurora';
 import { WINTER_KEY, winterEnabled } from '../services/wave/winter';
+import { soundFxOf } from '../services/soundFx';
 import { ISLAND_KEY, normalizeIsland } from '../island/islandSettings';
 import type { Box } from '../services/windowBounds';
 import { isSettingsSection } from '../sidebar/sidebarModel';
@@ -111,6 +112,7 @@ export class SettingsManager {
                 appearance: normalizeAppearance(this.store.get('appearance')),
                 winterTheme: winterEnabled(this.store.get(WINTER_KEY), new Date()),
                 island: normalizeIsland(this.store.get(ISLAND_KEY)),
+                soundFx: soundFxOf(this.store.get('soundFx')),
                 // Остров только на Windows
                 islandAvailable: process.platform === 'win32',
                 gpuRuntime: this.gpuRuntime,

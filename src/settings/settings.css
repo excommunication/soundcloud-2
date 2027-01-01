@@ -111,6 +111,13 @@ body.visible {
     background: rgba(255, 255, 255, 0.08);
     color: var(--text-primary);
 }
+/* Канал с новостями: внизу меню, отдельно от разделов. С левой панелью меню нет, тогда кнопка стоит рядом с обновлениями */
+.nav-list .open-news {
+    margin-top: auto;
+}
+body:not(.has-sidebar) .foot-actions .open-news {
+    display: none;
+}
 /* Кольцо фокуса внутри кнопки: прокручиваемый список не обрезает его */
 .nav-list button:focus-visible {
     outline-offset: -2px;
@@ -1068,13 +1075,37 @@ input[type='color']:focus-visible {
     column-gap: 14px;
 }
 .range-row .text {
-    flex: 1 1 160px;
+    flex: 1 1 100px;
 }
 .range-row input[type='range'] {
     width: 200px;
 }
 .range-row output {
     width: 44px;
+}
+/* Полосы эквалайзера: стоячие ползунки под строкой выбора */
+.eq-bands {
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    padding: 4px var(--row-x) 14px;
+}
+.eq-bands[hidden] {
+    display: none;
+}
+.eq-bands label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+.eq-bands input[type='range'] {
+    writing-mode: vertical-lr;
+    direction: rtl;
+    width: 4px;
+    height: 120px;
+    background: linear-gradient(var(--sc2-accent), var(--sc2-accent)) 0 100% / 100% var(--fill, 50%) no-repeat, rgba(255, 255, 255, 0.1);
 }
 input[type='range']:focus-visible {
     outline: 2px solid var(--focus);

@@ -3,6 +3,7 @@
 // на весь экран, когда к мыши не прикасаются.
 // Плеер берётся только из window.__scDeck (deck.ts) и в момент действия: волна ставит и убирает его сама
 import type { DeckBridge, DeckNow } from './deck';
+import type { SoundFxBridge } from './soundFx';
 
 export interface VinylDeckOptions {
     /** Большой диск на весь экран через минуту без движения */
@@ -92,7 +93,8 @@ function speedCss(): string[] {
         `${BODY}>.vd-rpm[hidden]{display:none}`,
         `${BODY}>.vd-rpm button{all:unset;padding:3px 6px;border-radius:6px;font-size:11px;line-height:14px;font-weight:700;color:rgba(255,255,255,.42);white-space:nowrap;cursor:pointer;transition:color .16s ease}`,
         `${BODY}>.vd-rpm button:hover{color:#fff}`,
-        `${BODY}>.vd-rpm button[aria-checked="true"]{color:color-mix(in srgb,var(--sca-c1,#ff5500) 60%,#fff)}`,
+        `${BODY}>.vd-rpm [role="radiogroup"]{display:contents}`,
+        `${BODY}>.vd-rpm button:is([aria-checked="true"],[aria-pressed="true"]){color:color-mix(in srgb,var(--sca-c1,#ff5500) 60%,#fff)}`,
         `${BODY}>.vd-rpm button:focus-visible{outline:2px solid var(--sc2-focus,#fff);outline-offset:-1px}`,
         'html:is(.sc-scratch,.sc-scrub) body #sc-wave .scw-body>.vd-rpm{opacity:0!important}',
     ];
@@ -134,6 +136,8 @@ export function vinylDeckCss(): string {
 
 interface VinylWindow extends Window {
     __scVinylOff?: () => void;
+    __scSoundFx?: SoundFxBridge;
+    soundcloudAPI?: { command?(name: string): void };
     __scDeck?: DeckBridge;
     __scVolume?: () => number;
     __scSiteTranslation?: { language?: string };
@@ -147,8 +151,8 @@ export function installVinylDeck(options: { idle: boolean }): void {
 
     const ru = host.__scSiteTranslation?.language === 'ru';
     const T = ru
-        ? { record: 'Пластинка: перемотка', flip: 'Перевернуть: сторона Б', side: 'Сторона Б', speed: 'Скорость пластинки', lyrics: 'Текст', versions: 'Версии', of: 'из' }
-        : { record: 'Record: seek', flip: 'Flip to side B', side: 'Side B', speed: 'Record speed', lyrics: 'Lyrics', versions: 'Versions', of: 'of' };
+        ? { record: 'Пластинка: перемотка', flip: 'Перевернуть: сторона Б', side: 'Сторона Б', speed: 'Скорость пластинки', reverb: 'реверб', lyrics: 'Текст', versions: 'Версии', of: 'из' }
+        : { record: 'Record: seek', flip: 'Flip to side B', side: 'Side B', speed: 'Record speed', reverb: 'reverb', lyrics: 'Lyrics', versions: 'Versions', of: 'of' };
     // Оборот под рукой это 1,8 с музыки, как на 33 об/мин. Сам по себе диск крутится спокойнее, как в сцене
     const TURN_MUSIC = 1800;
     const TURN_SHOWN = 5400;
@@ -416,8 +420,10 @@ export function installVinylDeck(options: { idle: boolean }): void {
     // ===== Скорость =====
     // Словами, как такие версии подписывают на самом SoundCloud. Тон едет вместе со скоростью, тоже как у пластинки
     const rpm = make('div', 'vd-rpm');
-    rpm.setAttribute('role', 'radiogroup');
-    rpm.setAttribute('aria-label', T.speed);
+    const rates = make('div', '');
+    rates.setAttribute('role', 'radiogroup');
+    rates.setAttribute('aria-label', T.speed);
+    rpm.append(rates);
     const speeds = ([[0.85, 'slowed'], [1, '33'], [1.2, 'sped up']] as const).map(([rate, name]) => {
         const node = make('button', '', name) as HTMLButtonElement;
         node.type = 'button';
@@ -427,9 +433,19 @@ export function installVinylDeck(options: { idle: boolean }): void {
             act((bridge) => void bridge.speed(rate));
             paintSpeed();
         });
-        rpm.append(node);
+        rates.append(node);
         return { rate, node };
     });
+    // Реверб рядом со slowed: их слушают вместе. Сохраняет выбор клиент
+    const hall = make('button', '', T.reverb) as HTMLButtonElement;
+    hall.type = 'button';
+    hall.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const fx = host.__scSoundFx;
+        if (fx) host.soundcloudAPI?.command?.(fx.toggleReverb() ? 'reverb-on' : 'reverb-off');
+        paintSpeed();
+    });
+    rpm.append(hall);
     function paintSpeed(): void {
         let rate = 1;
         try {
@@ -438,7 +454,10 @@ export function installVinylDeck(options: { idle: boolean }): void {
             // моста ещё нет: скорость обычная
         }
         rpm.hidden = !trackId;
-        rpm.classList.toggle('vd-odd', rate !== 1);
+        const echo = (host.__scSoundFx?.state().reverb ?? 0) > 0;
+        rpm.classList.toggle('vd-odd', rate !== 1 || echo);
+        hall.hidden = !host.__scSoundFx;
+        put(hall, 'aria-pressed', String(echo));
         for (const item of speeds) put(item.node, 'aria-checked', String(item.rate === rate));
         // Диск крутится быстрее и медленнее вместе с музыкой. Сеттер playbackRate сбивал бы угол
         if (turning && turning.playbackRate !== rate) turning.updatePlaybackRate(rate);

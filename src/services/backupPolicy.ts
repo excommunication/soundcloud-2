@@ -16,7 +16,7 @@ export const BACKUP_SETTING_KEYS: readonly string[] = [
     'adBlocker', 'proxyEnabled', 'proxyHost', 'proxyPort', 'proxyUsername', 'webhookEnabled', 'webhookTriggerPercentage',
     'discordRichPresence', 'displaySCSmallIcon', 'displayGithubLink', 'displayButtons', 'statusDisplayType', 'discordIncognito',
     'discordLine1', 'discordLine2', 'discordCoverText', 'discordHiddenArtists', 'discordHiddenGenres',
-    'minimizeToTray', 'sidebarCollapsed', 'trackParserEnabled', 'autoUpdateEnabled', 'reduceMotion', 'fullShuffle', 'quietEdges', 'crossfade', 'crossfadeSeconds', 'siteLanguage',
+    'minimizeToTray', 'sidebarCollapsed', 'trackParserEnabled', 'autoUpdateEnabled', 'reduceMotion', 'fullShuffle', 'quietEdges', 'crossfade', 'crossfadeSeconds', 'soundFx', 'siteLanguage',
     'hidePromotions', 'hideEventsNearYou', 'hideArtistUpsells', ...HOME_BLOCK_KEYS, 'radarDay', 'radarTime', 'radarZone', 'myMusic',
     'uiMode', 'uiScene', 'vinylIdle', ...ADDON_KEYS,
 ];

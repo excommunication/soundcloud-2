@@ -26,7 +26,7 @@ export interface PlaybackState {
 }
 
 /** Команды клиента, которые страница может попросить из строки Ctrl+K */
-export const PAGE_COMMANDS = ['settings', 'history', 'jam', 'kolkhoz', 'look-default', 'look-custom', 'island', 'updates'] as const;
+export const PAGE_COMMANDS = ['settings', 'history', 'jam', 'kolkhoz', 'look-default', 'look-custom', 'island', 'updates', 'sound', 'reverb-on', 'reverb-off'] as const;
 export type PageCommand = (typeof PAGE_COMMANDS)[number];
 
 export interface PageIpcDeps {
